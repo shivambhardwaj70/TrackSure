@@ -11,5 +11,6 @@ export function getConfig() {
     allowedOrigin: (process.env.ALLOWED_ORIGIN || 'http://localhost:5173').trim(),
     dataStatus: normalizeDataStatus(process.env.DATA_STATUS),
     logLevel: (process.env.LOG_LEVEL || 'info').trim().toLowerCase(),
+    tableName: (process.env.TABLE_NAME || '').trim(),
   };
 }

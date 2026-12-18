@@ -46,12 +46,40 @@ Resources:
           - OPTIONS
         MaxAge: 600
 
+  RiskCalculationsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+        - AttributeName: sk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
+        - AttributeName: sk
+          KeyType: RANGE
+      SSESpecification:
+        SSEEnabled: true
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+
   CalculateRiskFunction:
     Type: AWS::Serverless::Function
     Properties:
       CodeUri: .
       Handler: src/handlers/calculateRisk.handler
-      Description: Calculates train connection risk for POST /calculate-risk.
+      Description: Calculates train connection risk for POST /calculate-risk and persists history.
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref RiskCalculationsTable
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:PutItem
+              Resource: !GetAtt RiskCalculationsTable.Arn
       Events:
         CalculateRiskPost:
           Type: HttpApi
@@ -64,6 +92,35 @@ Resources:
     Type: AWS::Logs::LogGroup
     Properties:
       LogGroupName: !Sub /aws/lambda/${CalculateRiskFunction}
+      RetentionInDays: 14
+
+  HistoryFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: src/handlers/getHistory.handler
+      Description: Retrieves recent risk calculations for GET /history.
+      Environment:
+        Variables:
+          TABLE_NAME: !Ref RiskCalculationsTable
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - dynamodb:Query
+              Resource: !GetAtt RiskCalculationsTable.Arn
+      Events:
+        HistoryGet:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogModeHttpApi
+            Path: /history
+            Method: GET
+
+  HistoryLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${HistoryFunction}
       RetentionInDays: 14
 
   HealthFunction:
@@ -93,6 +150,12 @@ Outputs:
   CalculateRiskEndpoint:
     Description: POST endpoint for connection risk calculation
     Value: !Sub https://${FogModeHttpApi}.execute-api.${AWS::Region}.amazonaws.com/calculate-risk
+  HistoryEndpoint:
+    Description: GET endpoint for recent calculation history
+    Value: !Sub https://${FogModeHttpApi}.execute-api.${AWS::Region}.amazonaws.com/history
   HealthEndpoint:
     Description: GET endpoint for API health check
     Value: !Sub https://${FogModeHttpApi}.execute-api.${AWS::Region}.amazonaws.com/health
+  RiskCalculationsTableName:
+    Description: DynamoDB table storing journey risk calculations
+    Value: !Ref RiskCalculationsTable

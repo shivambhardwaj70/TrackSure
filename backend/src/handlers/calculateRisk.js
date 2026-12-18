@@ -3,6 +3,7 @@ import { logger } from '../utils/logger.js';
 import { errorResponse, jsonResponse, successResponse } from '../utils/response.js';
 import { validateCalculateRiskInput } from '../validators/riskValidator.js';
 import { calculateConnectionRisk } from '../services/riskService.js';
+import { saveCalculation } from '../repositories/calculationRepository.js';
 
 function getHttpMethod(event) {
   return (
@@ -38,38 +39,61 @@ function parseJsonBody(event) {
   }
 }
 
-export async function handler(event) {
-  const method = getHttpMethod(event);
+export function createCalculateRiskHandler(dependencies = {}) {
+  const persistFn = dependencies.saveCalculation || saveCalculation;
 
-  if (method === 'OPTIONS') {
-    return jsonResponse(204, '');
-  }
+  return async function handler(event) {
+    const method = getHttpMethod(event);
 
-  if (method !== 'POST') {
-    return errorResponse(
-      new AppError(`Method ${method} is not allowed on /calculate-risk. Use POST.`, {
-        statusCode: 405,
-        code: 'METHOD_NOT_ALLOWED',
-      })
-    );
-  }
-
-  try {
-    const rawPayload = parseJsonBody(event);
-    const validatedInput = validateCalculateRiskInput(rawPayload);
-    const result = calculateConnectionRisk(validatedInput);
-
-    logger.info('Risk calculation completed', { riskLevel: result.riskLevel });
-    return successResponse(result, 200);
-  } catch (error) {
-    if (error instanceof AppError && error.statusCode < 500) {
-      logger.warn('Client request rejected', { code: error.code, statusCode: error.statusCode });
-    } else {
-      logger.error('Handler execution failed', {
-        name: error?.name,
-        message: error?.message,
-      });
+    if (method === 'OPTIONS') {
+      return jsonResponse(204, '');
     }
-    return errorResponse(error);
-  }
+
+    if (method !== 'POST') {
+      return errorResponse(
+        new AppError(`Method ${method} is not allowed on /calculate-risk. Use POST.`, {
+          statusCode: 405,
+          code: 'METHOD_NOT_ALLOWED',
+        })
+      );
+    }
+
+    try {
+      const rawPayload = parseJsonBody(event);
+      const validatedInput = validateCalculateRiskInput(rawPayload);
+      const result = calculateConnectionRisk(validatedInput);
+
+      // Persist best-effort so transient DynamoDB issues never block risk calculation.
+      try {
+        await persistFn({
+          scheduledArrival: validatedInput.scheduledArrival,
+          scheduledDeparture: validatedInput.scheduledDeparture,
+          estimatedDelayMinutes: validatedInput.estimatedDelayMinutes,
+          transferMinutes: validatedInput.transferMinutes,
+          bufferMinutes: result.bufferMinutes,
+          riskLevel: result.riskLevel,
+        });
+      } catch (dbError) {
+        logger.error('Failed to persist risk calculation', {
+          code: dbError?.code,
+          message: dbError?.message,
+        });
+      }
+
+      logger.info('Risk calculation completed', { riskLevel: result.riskLevel });
+      return successResponse(result, 200);
+    } catch (error) {
+      if (error instanceof AppError && error.statusCode < 500) {
+        logger.warn('Client request rejected', { code: error.code, statusCode: error.statusCode });
+      } else {
+        logger.error('Handler execution failed', {
+          name: error?.name,
+          message: error?.message,
+        });
+      }
+      return errorResponse(error);
+    }
+  };
 }
+
+export const handler = createCalculateRiskHandler();
