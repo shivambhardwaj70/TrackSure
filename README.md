@@ -85,7 +85,7 @@ src/
   data/            # mockJourney.js
 ```
 
-## Notes
+## Note
 
 - All arrival and departure timestamps include an explicit UTC offset (default `+05:30` IST) to handle overnight, midnight-crossing connections accurately.
-- Never hardcode AWS credentials in frontend code.
+
