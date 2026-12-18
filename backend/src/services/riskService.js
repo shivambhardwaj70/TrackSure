@@ -30,7 +30,7 @@ export function buildRiskMessage(bufferMinutes, riskLevel) {
   }
 
   if (riskLevel === RISK_LEVELS.HIGH) {
-    return `Only ${bufferMinutes} minute${bufferMinutes === 1 ? '' : 's'} remain after transfer time.`;
+    return `Only ${bufferMinutes} minute${bufferMinutes === 1 ? ' remains' : 's remain'} after transfer time.`;
   }
 
   if (riskLevel === RISK_LEVELS.MEDIUM) {
