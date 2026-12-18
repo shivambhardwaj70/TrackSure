@@ -1,5 +1,6 @@
 import { Outlet } from 'react-router-dom';
 import Navbar from './Navbar.jsx';
+import Footer from './Footer.jsx';
 
 export default function Layout() {
   return (
@@ -8,6 +9,7 @@ export default function Layout() {
       <main className="container-page flex-1 py-8">
         <Outlet />
       </main>
+      <Footer />
     </div>
   );
 }
