@@ -10,14 +10,15 @@ export function buildCorsHeaders() {
 }
 
 export function jsonResponse(statusCode, payload, extraHeaders = {}) {
+  const hasBody = statusCode !== 204 && payload !== undefined && payload !== '';
   return {
     statusCode,
     headers: {
-      'Content-Type': 'application/json',
+      ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
       ...buildCorsHeaders(),
       ...extraHeaders,
     },
-    body: JSON.stringify(payload),
+    body: hasBody ? JSON.stringify(payload) : '',
   };
 }
 

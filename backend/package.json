@@ -9,6 +9,6 @@
   },
   "scripts": {
     "test": "node --test",
-    "check": "node --check src/handlers/calculateRisk.js src/services/riskService.js src/validators/riskValidator.js src/utils/response.js src/utils/errors.js src/utils/logger.js src/config/env.js"
+    "check": "node --check src/handlers/calculateRisk.js src/handlers/health.js src/services/riskService.js src/validators/riskValidator.js src/utils/response.js src/utils/errors.js src/utils/logger.js src/config/env.js"
   }
 }

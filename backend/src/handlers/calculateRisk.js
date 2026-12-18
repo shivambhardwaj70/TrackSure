@@ -1,8 +1,16 @@
 import { AppError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
-import { errorResponse, successResponse } from '../utils/response.js';
+import { errorResponse, jsonResponse, successResponse } from '../utils/response.js';
 import { validateCalculateRiskInput } from '../validators/riskValidator.js';
 import { calculateConnectionRisk } from '../services/riskService.js';
+
+function getHttpMethod(event) {
+  return (
+    event?.requestContext?.http?.method ||
+    event?.httpMethod ||
+    'POST'
+  ).toUpperCase();
+}
 
 function parseJsonBody(event) {
   if (!event || event.body === undefined || event.body === null || event.body === '') {
@@ -16,8 +24,12 @@ function parseJsonBody(event) {
     return event.body;
   }
 
+  const rawBody = event.isBase64Encoded
+    ? Buffer.from(event.body, 'base64').toString('utf8')
+    : event.body;
+
   try {
-    return JSON.parse(event.body);
+    return JSON.parse(rawBody);
   } catch {
     throw new AppError('Request body must be valid JSON.', {
       statusCode: 400,
@@ -27,6 +39,21 @@ function parseJsonBody(event) {
 }
 
 export async function handler(event) {
+  const method = getHttpMethod(event);
+
+  if (method === 'OPTIONS') {
+    return jsonResponse(204, '');
+  }
+
+  if (method !== 'POST') {
+    return errorResponse(
+      new AppError(`Method ${method} is not allowed on /calculate-risk. Use POST.`, {
+        statusCode: 405,
+        code: 'METHOD_NOT_ALLOWED',
+      })
+    );
+  }
+
   try {
     const rawPayload = parseJsonBody(event);
     const validatedInput = validateCalculateRiskInput(rawPayload);
