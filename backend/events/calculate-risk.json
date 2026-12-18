@@ -1,0 +1,12 @@
+{
+  "requestContext": {
+    "http": {
+      "method": "POST",
+      "path": "/calculate-risk"
+    }
+  },
+  "headers": {
+    "content-type": "application/json"
+  },
+  "body": "{\"scheduledArrival\":\"2026-12-20T10:00:00+05:30\",\"scheduledDeparture\":\"2026-12-20T11:00:00+05:30\",\"estimatedDelayMinutes\":40,\"transferMinutes\":15}"
+}
