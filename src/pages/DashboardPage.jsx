@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { AlertCircle, ArrowLeft, Loader2, TrainFront } from 'lucide-react';
+import { AlertCircle, AlertTriangle, ArrowLeft, Loader2, RefreshCw, TrainFront } from 'lucide-react';
 import Button from '../components/common/Button.jsx';
 import Card from '../components/common/Card.jsx';
 import JourneySummary from '../components/dashboard/JourneySummary.jsx';
@@ -9,7 +9,7 @@ import TrainCard from '../components/dashboard/TrainCard.jsx';
 import { useJourney } from '../hooks/JourneyContext.jsx';
 
 export default function DashboardPage() {
-  const { submission } = useJourney();
+  const { submission, retryLastCheck } = useJourney();
   const isLoading = Boolean(submission?.isLoading);
   const error = submission?.error;
 
@@ -18,7 +18,9 @@ export default function DashboardPage() {
       <Card className="flex flex-col items-center justify-center gap-3 py-16 text-center">
         <Loader2 className="h-8 w-8 animate-spin text-blue-600" aria-hidden="true" />
         <h1 className="text-lg font-semibold text-[#0b1f3a]">Analyzing connection risk...</h1>
-        <p className="text-sm text-slate-500">Calculating buffer time and transfer safety.</p>
+        <p className="text-sm text-slate-500">
+          Sending your schedule to the risk calculation service.
+        </p>
       </Card>
     );
   }
@@ -28,10 +30,16 @@ export default function DashboardPage() {
       <Card className="border-red-200 bg-red-50/70 py-10 text-center">
         <AlertCircle className="mx-auto h-9 w-9 text-red-600" aria-hidden="true" />
         <h1 className="mt-3 text-xl font-bold text-[#0b1f3a]">Unable to Load Risk Analysis</h1>
-        <p className="mx-auto mt-1 max-w-md text-sm text-red-700">{error}</p>
-        <div className="mt-6 flex justify-center gap-3">
+        <p className="mx-auto mt-2 max-w-lg text-sm text-red-700">{error}</p>
+        <div className="mt-6 flex flex-wrap justify-center gap-3">
+          {submission?.metadata && (
+            <Button variant="accent" onClick={retryLastCheck}>
+              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              Retry
+            </Button>
+          )}
           <Link to="/plan">
-            <Button variant="primary">
+            <Button variant="secondary">
               <ArrowLeft className="h-4 w-4" aria-hidden="true" />
               Back to Planner
             </Button>
@@ -74,13 +82,32 @@ export default function DashboardPage() {
             Transfer risk summary based on your submitted schedule and delay estimate.
           </p>
         </div>
-        <Link to="/plan">
-          <Button variant="secondary" size="md">
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            Edit Journey
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Button variant="secondary" size="md" onClick={retryLastCheck}>
+            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+            Refresh
           </Button>
-        </Link>
+          <Link to="/plan">
+            <Button variant="secondary" size="md">
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              Edit Journey
+            </Button>
+          </Link>
+        </div>
       </div>
+
+      {result.dataStatus === 'STALE' && (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-xl border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-800"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>
+            Stale data warning: this risk calculation is based on outdated data and may not
+            reflect current train delays.
+          </span>
+        </div>
+      )}
 
       <JourneySummary
         sourceStation={journey.sourceStation}
@@ -130,8 +157,8 @@ export default function DashboardPage() {
 
       {result.dataStatus === 'SAMPLE' && (
         <p className="text-center text-xs text-slate-500">
-          Displayed values are generated from local mock calculations (Phase 5) and are not
-          live railway status.
+          Note: The displayed result is marked as SAMPLE data and does not represent live
+          railway status.
         </p>
       )}
     </div>

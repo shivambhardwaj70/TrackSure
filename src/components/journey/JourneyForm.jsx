@@ -292,7 +292,7 @@ export default function JourneyForm({ values, onChange, onReset, onSubmit, isSub
       {/* Actions */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-slate-500">
-          Development mode: submissions use temporary local sample data until API integration.
+          All timestamps include the selected UTC offset for accurate overnight calculations.
         </p>
         <div className="flex items-center gap-3">
           <Button
