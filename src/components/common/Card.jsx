@@ -1,6 +1,10 @@
-export default function Card({ children, className = '' }) {
+export default function Card({ children, className = '', hover = false, padding = 'p-6' }) {
   return (
-    <div className={`rounded-xl border border-slate-200 bg-white p-6 shadow-sm ${className}`}>
+    <div
+      className={`surface-card ${padding} ${
+        hover ? 'hover:border-slate-300 hover:shadow-md' : ''
+      } ${className}`}
+    >
       {children}
     </div>
   );

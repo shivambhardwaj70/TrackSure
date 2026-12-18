@@ -1,17 +1,92 @@
 @import "tailwindcss";
 
 @theme {
+  --color-navy-950: #071529;
   --color-navy-900: #0b1f3a;
   --color-navy-800: #102a4e;
   --color-navy-700: #1a3a68;
+  --color-navy-600: #254f8a;
+
+  --color-accent-600: #2563eb;
+  --color-accent-700: #1d4ed8;
+  --color-accent-50: #eff6ff;
+
+  --color-risk-low-bg: #ecfdf5;
+  --color-risk-low-text: #047857;
+  --color-risk-low-border: #a7f3d0;
+
+  --color-risk-medium-bg: #fffbeb;
+  --color-risk-medium-text: #b45309;
+  --color-risk-medium-border: #fde68a;
+
+  --color-risk-high-bg: #fef2f2;
+  --color-risk-high-text: #dc2626;
+  --color-risk-high-border: #fecaca;
+
+  --color-risk-missed-bg: #7f1d1d;
+  --color-risk-missed-text: #fef2f2;
+  --color-risk-missed-border: #991b1b;
+
+  --font-sans: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
-:root {
-  color-scheme: light;
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: #f8fafc;
+    color: #0f172a;
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
 }
 
-body {
-  margin: 0;
-  min-height: 100vh;
-  font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+@layer components {
+  .container-page {
+    @apply mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8;
+  }
+
+  .surface-card {
+    @apply rounded-xl border border-slate-200/90 bg-white shadow-sm transition-shadow duration-200;
+  }
+
+  .input-field {
+    @apply w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder-slate-400 transition-colors duration-150 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500;
+  }
+
+  .input-field-error {
+    @apply border-red-400 focus:border-red-500 focus:ring-red-500/20;
+  }
+
+  .input-label {
+    @apply mb-1.5 block text-sm font-medium text-slate-700;
+  }
+
+  .risk-badge-low {
+    @apply border border-[#a7f3d0] bg-[#ecfdf5] text-[#047857];
+  }
+
+  .risk-badge-medium {
+    @apply border border-[#fde68a] bg-[#fffbeb] text-[#b45309];
+  }
+
+  .risk-badge-high {
+    @apply border border-[#fecaca] bg-[#fef2f2] text-[#dc2626];
+  }
+
+  .risk-badge-missed {
+    @apply border border-[#991b1b] bg-[#7f1d1d] text-[#fef2f2];
+  }
+
+  .risk-badge-unknown {
+    @apply border border-slate-300 bg-slate-100 text-slate-700;
+  }
 }
