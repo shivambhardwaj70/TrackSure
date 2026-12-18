@@ -1,0 +1,14 @@
+{
+  "name": "fog-mode-backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AWS Serverless backend for Fog Mode – Smart Train Connection Assistant",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check src/handlers/calculateRisk.js src/services/riskService.js src/validators/riskValidator.js src/utils/response.js src/utils/errors.js src/utils/logger.js src/config/env.js"
+  }
+}

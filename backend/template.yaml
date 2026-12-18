@@ -1,0 +1,40 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Fog Mode – Smart Train Connection Assistant serverless backend (Foundation)
+
+Parameters:
+  AllowedOrigin:
+    Type: String
+    Default: http://localhost:5173
+    Description: Allowed CORS origin for the Fog Mode frontend.
+  DataStatus:
+    Type: String
+    Default: SAMPLE
+    AllowedValues:
+      - SAMPLE
+      - LIVE
+      - STALE
+      - UNKNOWN
+    Description: Source status label included in risk calculation responses.
+
+Globals:
+  Function:
+    Runtime: nodejs20.x
+    Timeout: 10
+    MemorySize: 256
+    Architectures:
+      - arm64
+    Environment:
+      Variables:
+        NODE_ENV: production
+        ALLOWED_ORIGIN: !Ref AllowedOrigin
+        DATA_STATUS: !Ref DataStatus
+        LOG_LEVEL: info
+
+Resources:
+  CalculateRiskFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: src/handlers/calculateRisk.handler
+      Description: Handles POST /calculate-risk (business logic added in Phase 2, API Gateway wired in Phase 3).
