@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import JourneyForm from '../components/journey/JourneyForm.jsx';
 import { useJourney } from '../hooks/JourneyContext.jsx';
+import { calculateMockRisk } from '../utils/risk.js';
 
 export default function PlannerPage() {
   const { formData, setFormData, setSubmission, resetJourney } = useJourney();
@@ -11,14 +12,21 @@ export default function PlannerPage() {
   const handleSubmit = async (values, metadata) => {
     setIsSubmitting(true);
     try {
-      // Temporary development delay simulating backend call (replaced in Phase 6).
-      await new Promise((resolve) => setTimeout(resolve, 450));
+      // Phase 5 mock calculation (replaced by real AWS API call in Phase 6).
+      await new Promise((resolve) => setTimeout(resolve, 400));
+
+      const riskResult = calculateMockRisk({
+        scheduledGapMinutes: metadata.scheduledGapMinutes,
+        estimatedDelayMinutes: metadata.estimatedDelayMinutes,
+        transferMinutes: metadata.transferMinutes,
+      });
 
       setSubmission({
         journey: { ...values },
         metadata,
+        result: riskResult,
+        error: null,
         submittedAt: new Date().toISOString(),
-        dataStatus: 'SAMPLE',
       });
 
       navigate('/dashboard');
