@@ -135,17 +135,42 @@ npm test
 npm run check
 ```
 
-### 2. Test locally with AWS SAM CLI (requires SAM CLI + Docker)
+### 2. Test locally with DynamoDB Local (Docker) and AWS SAM CLI
+
+Prerequisites: Docker Desktop, AWS SAM CLI, and AWS CLI (configured with dummy local keys only for local commands).
+
+Start DynamoDB Local in Docker (`tracksure-dynamodb`):
+
+```bash
+docker run -d \
+  --name tracksure-dynamodb \
+  -p 8000:8000 \
+  amazon/dynamodb-local
+```
+
+Create the local `RiskCalculationsTable` matching `template.yaml` (partition key `pk`, sort key `sk`):
+
+```bash
+AWS_ACCESS_KEY_ID=local AWS_SECRET_ACCESS_KEY=local aws dynamodb create-table \
+  --table-name RiskCalculationsTable \
+  --attribute-definitions AttributeName=pk,AttributeType=S AttributeName=sk,AttributeType=S \
+  --key-schema AttributeName=pk,KeyType=HASH AttributeName=sk,KeyType=RANGE \
+  --billing-mode PAY_PER_REQUEST \
+  --region ap-south-1 \
+  --endpoint-url http://localhost:8000
+```
+
+Validate, build, and start the local API using `env.local.json` (injects `TABLE_NAME=RiskCalculationsTable` and `DYNAMODB_ENDPOINT=http://host.docker.internal:8000` into Lambda containers without hardcoding local URLs into `template.yaml`):
 
 ```bash
 cd backend
-sam validate --lint
+sam validate --lint --region ap-south-1
 sam build
-sam local invoke CalculateRiskFunction --event events/calculate-risk.json
-sam local start-api
+sam local invoke CalculateRiskFunction --event events/calculate-risk.json --env-vars env.local.json
+sam local start-api --env-vars env.local.json
 ```
 
-In another terminal, test with `curl`:
+In another terminal, test all three routes with `curl`:
 
 ```bash
 curl http://127.0.0.1:3000/health
@@ -158,9 +183,17 @@ curl -X POST http://127.0.0.1:3000/calculate-risk \
     "estimatedDelayMinutes": 40,
     "transferMinutes": 15
   }'
+
+curl "http://127.0.0.1:3000/history?limit=10"
 ```
 
-*(Note: `sam local` does not automatically spin up DynamoDB; persistence gracefully logs an error and still returns the risk calculation response. Use DynamoDB Local if you want end-to-end local `GET /history` testing.)*
+When finished, stop and remove the local container:
+
+```bash
+docker rm -f tracksure-dynamodb
+```
+
+*(In production, `DYNAMODB_ENDPOINT` remains empty so Lambda functions use their IAM execution role and AWS DynamoDB automatically. On Linux Docker, add `--add-host host.docker.internal:host-gateway` if `host.docker.internal` does not resolve.)*
 
 ## AWS Deployment Preparation (Do Not Run Until Approved)
 

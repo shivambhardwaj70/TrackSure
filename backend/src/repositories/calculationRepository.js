@@ -5,31 +5,68 @@ import { AppError, ValidationError } from '../utils/errors.js';
 const HISTORY_PARTITION_KEY = 'CALC';
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
+const LOCAL_DYNAMODB_REGION = 'ap-south-1';
 
 let cachedDocClient = null;
 let cachedCommands = null;
+let cachedEndpoint = null;
 
 /**
- * Lazily load AWS SDK v3 DynamoDB Document Client (bundled in AWS Lambda nodejs20.x runtime).
+ * Build DynamoDBClient constructor options.
+ * Uses local endpoint, region, and dummy credentials only when DYNAMODB_ENDPOINT is set.
+ * Returns {} otherwise so deployed Lambda functions use their IAM execution role.
+ */
+export function buildDynamoClientConfig(dynamodbEndpoint) {
+  const endpoint = typeof dynamodbEndpoint === 'string' ? dynamodbEndpoint.trim() : '';
+  if (!endpoint) {
+    return {};
+  }
+
+  return {
+    endpoint,
+    region: LOCAL_DYNAMODB_REGION,
+    credentials: {
+      accessKeyId: 'local',
+      secretAccessKey: 'local',
+    },
+  };
+}
+
+/**
+ * Reset cached DynamoDB Document Client (used by tests).
+ */
+export function resetDynamoClientCache() {
+  cachedDocClient = null;
+  cachedCommands = null;
+  cachedEndpoint = null;
+}
+
+/**
+ * Lazily load AWS SDK v3 DynamoDB Document Client (bundled in AWS Lambda nodejs24.x runtime).
  * Kept injectable via `options.docClient` / `options.commands` for local unit testing.
  */
-async function getDynamoClient() {
-  if (cachedDocClient && cachedCommands) {
+export async function getDynamoClient(options = {}) {
+  const { dynamodbEndpoint } = getConfig();
+
+  if (cachedDocClient && cachedCommands && cachedEndpoint === dynamodbEndpoint) {
     return { docClient: cachedDocClient, commands: cachedCommands };
   }
 
   try {
     const [{ DynamoDBClient }, { DynamoDBDocumentClient, PutCommand, QueryCommand }] =
-      await Promise.all([
-        import('@aws-sdk/client-dynamodb'),
-        import('@aws-sdk/lib-dynamodb'),
-      ]);
+      options.loadSdk
+        ? await options.loadSdk()
+        : await Promise.all([
+            import('@aws-sdk/client-dynamodb'),
+            import('@aws-sdk/lib-dynamodb'),
+          ]);
 
-    const rawClient = new DynamoDBClient({});
+    const rawClient = new DynamoDBClient(buildDynamoClientConfig(dynamodbEndpoint));
     cachedDocClient = DynamoDBDocumentClient.from(rawClient, {
       marshallOptions: { removeUndefinedValues: true },
     });
     cachedCommands = { PutCommand, QueryCommand };
+    cachedEndpoint = dynamodbEndpoint;
     return { docClient: cachedDocClient, commands: cachedCommands };
   } catch {
     throw new AppError('Database client is not available in this environment.', {

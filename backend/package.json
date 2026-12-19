@@ -5,7 +5,7 @@
   "description": "AWS Serverless backend for Fog Mode – Smart Train Connection Assistant",
   "type": "module",
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=24.0.0"
   },
   "scripts": {
     "test": "node --test",

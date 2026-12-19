@@ -12,5 +12,6 @@ export function getConfig() {
     dataStatus: normalizeDataStatus(process.env.DATA_STATUS),
     logLevel: (process.env.LOG_LEVEL || 'info').trim().toLowerCase(),
     tableName: (process.env.TABLE_NAME || '').trim(),
+    dynamodbEndpoint: (process.env.DYNAMODB_ENDPOINT || '').trim(),
   };
 }

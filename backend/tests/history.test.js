@@ -2,12 +2,16 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildCalculationItem,
+  buildDynamoClientConfig,
   decodeNextToken,
   encodeNextToken,
+  getDynamoClient,
   listRecentCalculations,
   parseHistoryLimit,
+  resetDynamoClientCache,
   saveCalculation,
 } from '../src/repositories/calculationRepository.js';
+import { getConfig } from '../src/config/env.js';
 import { createCalculateRiskHandler } from '../src/handlers/calculateRisk.js';
 import { createGetHistoryHandler } from '../src/handlers/getHistory.js';
 import { AppError, ValidationError } from '../src/utils/errors.js';
@@ -167,6 +171,108 @@ describe('DynamoDB Calculation Repository', () => {
         ),
       (err) => err instanceof AppError && err.statusCode === 503 && err.code === 'DATABASE_ERROR'
     );
+  });
+});
+
+describe('DynamoDB Endpoint Configuration', () => {
+  it('defaults dynamodbEndpoint to empty string when DYNAMODB_ENDPOINT is unset', () => {
+    const previous = process.env.DYNAMODB_ENDPOINT;
+    delete process.env.DYNAMODB_ENDPOINT;
+    try {
+      assert.equal(getConfig().dynamodbEndpoint, '');
+    } finally {
+      if (previous !== undefined) process.env.DYNAMODB_ENDPOINT = previous;
+    }
+  });
+
+  it('reads and trims DYNAMODB_ENDPOINT from environment', () => {
+    const previous = process.env.DYNAMODB_ENDPOINT;
+    process.env.DYNAMODB_ENDPOINT = '  http://host.docker.internal:8000  ';
+    try {
+      assert.equal(getConfig().dynamodbEndpoint, 'http://host.docker.internal:8000');
+    } finally {
+      if (previous === undefined) delete process.env.DYNAMODB_ENDPOINT;
+      else process.env.DYNAMODB_ENDPOINT = previous;
+    }
+  });
+
+  it('returns empty DynamoDBClient config for production default', () => {
+    assert.deepEqual(buildDynamoClientConfig(''), {});
+    assert.deepEqual(buildDynamoClientConfig('   '), {});
+    assert.deepEqual(buildDynamoClientConfig(undefined), {});
+  });
+
+  it('returns local endpoint, region ap-south-1, and dummy credentials when configured', () => {
+    assert.deepEqual(buildDynamoClientConfig('http://host.docker.internal:8000'), {
+      endpoint: 'http://host.docker.internal:8000',
+      region: 'ap-south-1',
+      credentials: {
+        accessKeyId: 'local',
+        secretAccessKey: 'local',
+      },
+    });
+  });
+
+  it('initializes and caches DynamoDBClient per endpoint with existing marshalling options', async () => {
+    const previous = process.env.DYNAMODB_ENDPOINT;
+    const captured = [];
+    const marshallCaptured = [];
+
+    const mockLoadSdk = async () => [
+      {
+        DynamoDBClient: class MockDynamoDBClient {
+          constructor(config) {
+            captured.push(config);
+          }
+        },
+      },
+      {
+        DynamoDBDocumentClient: {
+          from(client, opts) {
+            marshallCaptured.push(opts);
+            return { client, opts };
+          },
+        },
+        PutCommand: MockPutCommand,
+        QueryCommand: MockQueryCommand,
+      },
+    ];
+
+    try {
+      resetDynamoClientCache();
+
+      // Local endpoint
+      process.env.DYNAMODB_ENDPOINT = 'http://host.docker.internal:8000';
+      const firstLocal = await getDynamoClient({ loadSdk: mockLoadSdk });
+      const secondLocal = await getDynamoClient({ loadSdk: mockLoadSdk });
+      assert.equal(firstLocal.docClient, secondLocal.docClient);
+      assert.equal(captured.length, 1);
+      assert.deepEqual(captured[0], {
+        endpoint: 'http://host.docker.internal:8000',
+        region: 'ap-south-1',
+        credentials: {
+          accessKeyId: 'local',
+          secretAccessKey: 'local',
+        },
+      });
+      assert.deepEqual(marshallCaptured[0], {
+        marshallOptions: { removeUndefinedValues: true },
+      });
+
+      // Production default (unset endpoint) re-initializes without local overrides
+      delete process.env.DYNAMODB_ENDPOINT;
+      const prodClient = await getDynamoClient({ loadSdk: mockLoadSdk });
+      assert.notEqual(prodClient.docClient, firstLocal.docClient);
+      assert.equal(captured.length, 2);
+      assert.deepEqual(captured[1], {});
+      assert.deepEqual(marshallCaptured[1], {
+        marshallOptions: { removeUndefinedValues: true },
+      });
+    } finally {
+      resetDynamoClientCache();
+      if (previous === undefined) delete process.env.DYNAMODB_ENDPOINT;
+      else process.env.DYNAMODB_ENDPOINT = previous;
+    }
   });
 });
 

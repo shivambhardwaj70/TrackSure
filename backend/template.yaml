@@ -19,7 +19,7 @@ Parameters:
 
 Globals:
   Function:
-    Runtime: nodejs20.x
+    Runtime: nodejs24.x
     Timeout: 10
     MemorySize: 256
     Architectures:
@@ -30,6 +30,7 @@ Globals:
         ALLOWED_ORIGIN: !Ref AllowedOrigin
         DATA_STATUS: !Ref DataStatus
         LOG_LEVEL: info
+        DYNAMODB_ENDPOINT: ''
 
 Resources:
   FogModeHttpApi:
