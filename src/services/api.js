@@ -97,13 +97,16 @@ export async function calculateRisk(payload) {
     scheduledDeparture: payload?.scheduledDeparture,
     estimatedDelayMinutes: payload?.estimatedDelayMinutes,
     transferMinutes: payload?.transferMinutes,
+    ...(typeof payload?.expectedDeparture === 'string' && payload.expectedDeparture.trim()
+      ? { expectedDeparture: payload.expectedDeparture.trim() }
+      : {}),
   };
 
   if (USE_MOCK_API) {
     await new Promise((resolve) => setTimeout(resolve, 350));
     const scheduledGapMinutes = diffMinutes(
       requestBody.scheduledArrival,
-      requestBody.scheduledDeparture
+      requestBody.expectedDeparture || requestBody.scheduledDeparture
     );
     return calculateMockRisk({
       scheduledGapMinutes,
@@ -177,7 +180,12 @@ export async function fetchTrainStatus(trainNumber, date) {
   }
 }
 
-export async function calculateDelay({ trainNumber, transferStation, journeyDate }) {
+export async function calculateDelay({
+  trainNumber,
+  transferStation,
+  journeyDate,
+  mode = 'arrival',
+}) {
   if (!API_BASE_URL) {
     throw new Error('Backend API URL is not configured. Set VITE_API_BASE_URL in your .env file.');
   }
@@ -187,6 +195,7 @@ export async function calculateDelay({ trainNumber, transferStation, journeyDate
       trainNumber: trainNumber.trim(),
       transferStation: transferStation.trim(),
       journeyDate,
+      mode,
     });
     const body = unwrapLambdaPayload(response.data);
     return {

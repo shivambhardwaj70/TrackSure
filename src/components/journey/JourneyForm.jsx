@@ -15,7 +15,7 @@ import Input from '../common/Input.jsx';
 import DataSourceBadge from '../dashboard/DataSourceBadge.jsx';
 import { SAMPLE_JOURNEY_FORM } from '../../data/mockJourney.js';
 import { calculateDelay, fetchTrainDetails } from '../../services/api.js';
-import { TIMEZONE_OPTIONS, crossesMidnight, formatTimestamp } from '../../utils/time.js';
+import { TIMEZONE_OPTIONS, crossesMidnight, extractStationCode, formatTimestamp } from '../../utils/time.js';
 import { validateJourneyForm } from '../../utils/validation.js';
 
 export default function JourneyForm({ values, onChange, onReset, onSubmit, isSubmitting }) {
@@ -26,7 +26,26 @@ export default function JourneyForm({ values, onChange, onReset, onSubmit, isSub
   const [loadingDelay, setLoadingDelay] = useState(false);
   const [delayError, setDelayError] = useState('');
   const [autoDelayResult, setAutoDelayResult] = useState(null);
+
+  const [secondRouteStations, setSecondRouteStations] = useState([]);
+  const [loadingSecondRoutes, setLoadingSecondRoutes] = useState(false);
+  const [loadingSecondDelay, setLoadingSecondDelay] = useState(false);
+  const [secondDelayError, setSecondDelayError] = useState('');
+  const [autoSecondDelayResult, setAutoSecondDelayResult] = useState(null);
+  const [secondExpectedDeparture, setSecondExpectedDeparture] = useState('');
+
   const submittingRef = useRef(false);
+
+  const findStopIndex = (stops, stationValue) => {
+    const code = extractStationCode(stationValue).toLowerCase();
+    const raw = String(stationValue || '').trim().toLowerCase();
+    if (!code && !raw) return -1;
+    return stops.findIndex((stop) => {
+      const sCode = String(stop.stationCode || '').trim().toLowerCase();
+      const sName = String(stop.stationName || '').trim().toLowerCase();
+      return (code && sCode === code) || (raw && sName === raw);
+    });
+  };
 
   const handleFieldChange = (event) => {
     const { name, value } = event.target;
@@ -39,6 +58,22 @@ export default function JourneyForm({ values, onChange, onReset, onSubmit, isSub
       }
       return next;
     });
+
+    // Clear stale connecting-train expected departure when relevant inputs change
+    if (
+      name === 'secondTrainNumber' ||
+      name === 'transferStation' ||
+      name === 'journeyDate' ||
+      name === 'departureDate' ||
+      name === 'departureTime'
+    ) {
+      if (autoSecondDelayResult) setAutoSecondDelayResult(null);
+      if (secondExpectedDeparture) setSecondExpectedDeparture('');
+      if (secondDelayError) setSecondDelayError('');
+    }
+    if (name === 'secondTrainNumber') {
+      setSecondRouteStations([]);
+    }
 
     if (errors[name]) {
       setErrors((prev) => {
@@ -57,6 +92,10 @@ export default function JourneyForm({ values, onChange, onReset, onSubmit, isSub
     setDelayError('');
     setAutoDelayResult(null);
     setRouteStations([]);
+    setSecondDelayError('');
+    setAutoSecondDelayResult(null);
+    setSecondExpectedDeparture('');
+    setSecondRouteStations([]);
   };
 
   const handleResetClick = () => {
@@ -65,6 +104,10 @@ export default function JourneyForm({ values, onChange, onReset, onSubmit, isSub
     setDelayError('');
     setAutoDelayResult(null);
     setRouteStations([]);
+    setSecondDelayError('');
+    setAutoSecondDelayResult(null);
+    setSecondExpectedDeparture('');
+    setSecondRouteStations([]);
     onReset();
   };
 
@@ -153,6 +196,137 @@ export default function JourneyForm({ values, onChange, onReset, onSubmit, isSub
     }
   };
 
+  const handleLoadSecondRouteStations = async () => {
+    const trainNum = values.secondTrainNumber.trim();
+    if (!/^\d{5}$/.test(trainNum)) {
+      setSecondDelayError('Enter a valid 5-digit Second Train Number to load route stations.');
+      return;
+    }
+
+    setLoadingSecondRoutes(true);
+    setSecondDelayError('');
+    try {
+      const details = await fetchTrainDetails(trainNum);
+      const halting = (details.route || []).filter(
+        (stop) => stop.isHalt !== false && (stop.stationCode || stop.stationName)
+      );
+      setSecondRouteStations(halting);
+      if (details.trainName && !values.secondTrainName.trim()) {
+        onChange((prev) => ({ ...prev, secondTrainName: details.trainName }));
+      }
+      if (halting.length === 0) {
+        setSecondDelayError('No halting stations were returned for this connecting train.');
+        return;
+      }
+
+      if (values.transferStation.trim()) {
+        const transferIdx = findStopIndex(halting, values.transferStation);
+        if (transferIdx === -1) {
+          setSecondDelayError(
+            `Transfer station "${values.transferStation}" does not halt on train ${trainNum}'s route.`
+          );
+        } else if (values.destinationStation.trim()) {
+          const destIdx = findStopIndex(halting, values.destinationStation);
+          if (destIdx === -1) {
+            setSecondDelayError(
+              `Destination station "${values.destinationStation}" was not found on train ${trainNum}'s route.`
+            );
+          } else if (destIdx <= transferIdx) {
+            setSecondDelayError(
+              `Destination "${values.destinationStation}" must occur downstream of transfer station "${values.transferStation}".`
+            );
+          }
+        }
+      }
+    } catch (err) {
+      setSecondDelayError(err?.message || 'Unable to load connecting train route stations.');
+      setSecondRouteStations([]);
+    } finally {
+      setLoadingSecondRoutes(false);
+    }
+  };
+
+  const handleAutoCalculateSecondDelay = async () => {
+    const trainNum = values.secondTrainNumber.trim();
+    const station = values.transferStation.trim();
+    const date = values.journeyDate;
+
+    if (!/^\d{5}$/.test(trainNum)) {
+      setSecondDelayError('Enter a valid 5-digit Second Train Number.');
+      return;
+    }
+    if (!station) {
+      setSecondDelayError('Enter or select a Transfer Station.');
+      return;
+    }
+    if (!date) {
+      setSecondDelayError('Select a Journey Date.');
+      return;
+    }
+
+    if (secondRouteStations.length > 0) {
+      const transferIdx = findStopIndex(secondRouteStations, station);
+      if (transferIdx === -1) {
+        setSecondDelayError(
+          `Transfer station "${station}" does not halt on train ${trainNum}'s route.`
+        );
+        return;
+      }
+      if (values.destinationStation.trim()) {
+        const destIdx = findStopIndex(secondRouteStations, values.destinationStation);
+        if (destIdx !== -1 && destIdx <= transferIdx) {
+          setSecondDelayError(
+            `Destination "${values.destinationStation}" must occur downstream of transfer station "${station}".`
+          );
+          return;
+        }
+      }
+    }
+
+    setLoadingSecondDelay(true);
+    setSecondDelayError('');
+    setSecondExpectedDeparture('');
+    try {
+      const result = await calculateDelay({
+        trainNumber: trainNum,
+        transferStation: station,
+        journeyDate: date,
+        mode: 'departure',
+      });
+      setAutoSecondDelayResult(result);
+
+      const hasUsableExpectedDeparture =
+        (result.dataStatus === 'LIVE' || result.dataStatus === 'SAMPLE') &&
+        typeof result.expectedDeparture === 'string' &&
+        result.expectedDeparture.trim().length > 0;
+
+      if (hasUsableExpectedDeparture) {
+        setSecondExpectedDeparture(result.expectedDeparture.trim());
+      }
+
+      onChange((prev) => {
+        const next = { ...prev };
+        if (result.trainName && !prev.secondTrainName.trim()) {
+          next.secondTrainName = result.trainName;
+        }
+        if (typeof result.scheduledDeparture === 'string') {
+          const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(result.scheduledDeparture);
+          if (match) {
+            next.departureDate = match[1];
+            next.departureTime = match[2];
+          }
+        }
+        return next;
+      });
+    } catch (err) {
+      setSecondDelayError(err?.message || 'Unable to calculate connecting departure delay.');
+      setAutoSecondDelayResult(null);
+      setSecondExpectedDeparture('');
+    } finally {
+      setLoadingSecondDelay(false);
+    }
+  };
+
   const handleFormSubmit = async (event) => {
     event.preventDefault();
     if (isSubmitting || submittingRef.current) return;
@@ -166,11 +340,15 @@ export default function JourneyForm({ values, onChange, onReset, onSubmit, isSub
       return;
     }
 
+    const submittedMetadata = secondExpectedDeparture
+      ? { ...validation.metadata, expectedDeparture: secondExpectedDeparture }
+      : validation.metadata;
+
     setErrors({});
     setFormBanner('');
     submittingRef.current = true;
     try {
-      await onSubmit(values, validation.metadata);
+      await onSubmit(values, submittedMetadata);
     } finally {
       submittingRef.current = false;
     }
@@ -457,20 +635,189 @@ export default function JourneyForm({ values, onChange, onReset, onSubmit, isSub
 
       {/* Second Train */}
       <Card>
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
           <div>
             <h2 className="text-lg font-semibold text-[#0b1f3a]">Second Train (Connecting)</h2>
             <p className="text-xs text-slate-500">
               For overnight transfers, set the next day as the departure date.
             </p>
           </div>
-          {isOvernight && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700">
-              <Moon className="h-3.5 w-3.5" aria-hidden="true" />
-              Crosses midnight
-            </span>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {isOvernight && (
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700">
+                <Moon className="h-3.5 w-3.5" aria-hidden="true" />
+                Crosses midnight
+              </span>
+            )}
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={handleLoadSecondRouteStations}
+              disabled={loadingSecondRoutes || loadingSecondDelay}
+            >
+              {loadingSecondRoutes ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  Loading Stops...
+                </>
+              ) : (
+                'Load Route Stations'
+              )}
+            </Button>
+            <Button
+              type="button"
+              variant="accent"
+              size="sm"
+              onClick={handleAutoCalculateSecondDelay}
+              disabled={loadingSecondDelay || loadingSecondRoutes}
+            >
+              {loadingSecondDelay ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  Fetching Delay...
+                </>
+              ) : (
+                <>
+                  <Radio className="h-3.5 w-3.5" aria-hidden="true" />
+                  Auto-Calculate Departure Delay
+                </>
+              )}
+            </Button>
+          </div>
         </div>
+
+        {secondRouteStations.length > 0 && (() => {
+          const transferIdx = findStopIndex(secondRouteStations, values.transferStation);
+          const downstreamStops =
+            transferIdx >= 0 ? secondRouteStations.slice(transferIdx + 1) : secondRouteStations;
+
+          return (
+            <div className="mb-4 grid gap-3 rounded-xl border border-blue-100 bg-blue-50/50 p-3.5 sm:grid-cols-2">
+              <div>
+                <label htmlFor="secondTransferSelect" className="input-label">
+                  Transfer Station on Connecting Route ({secondRouteStations.length} halts)
+                </label>
+                <select
+                  id="secondTransferSelect"
+                  value={
+                    transferIdx >= 0
+                      ? secondRouteStations[transferIdx].stationCode ||
+                        secondRouteStations[transferIdx].stationName
+                      : ''
+                  }
+                  onChange={(e) => {
+                    const code = e.target.value;
+                    onChange((prev) => ({ ...prev, transferStation: code }));
+                    setAutoSecondDelayResult(null);
+                    setSecondExpectedDeparture('');
+                    setSecondDelayError('');
+                  }}
+                  className="input-field"
+                >
+                  <option value="">-- Select transfer station --</option>
+                  {secondRouteStations.map((stop, idx) => (
+                    <option
+                      key={`s2-tr-${stop.stationCode || 'st'}-${idx}`}
+                      value={stop.stationCode || stop.stationName}
+                    >
+                      {stop.stationName || stop.stationCode} ({stop.stationCode || '—'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="secondDestSelect" className="input-label">
+                  Destination Station ({downstreamStops.length} downstream)
+                </label>
+                <select
+                  id="secondDestSelect"
+                  value={(() => {
+                    const dIdx = findStopIndex(downstreamStops, values.destinationStation);
+                    return dIdx >= 0
+                      ? downstreamStops[dIdx].stationCode || downstreamStops[dIdx].stationName
+                      : '';
+                  })()}
+                  onChange={(e) => {
+                    const code = e.target.value;
+                    onChange((prev) => ({ ...prev, destinationStation: code }));
+                    setSecondDelayError('');
+                  }}
+                  className="input-field"
+                >
+                  <option value="">-- Select downstream destination --</option>
+                  {downstreamStops.map((stop, idx) => (
+                    <option
+                      key={`s2-dst-${stop.stationCode || 'st'}-${idx}`}
+                      value={stop.stationCode || stop.stationName}
+                    >
+                      {stop.stationName || stop.stationCode} ({stop.stationCode || '—'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          );
+        })()}
+
+        {secondDelayError && (
+          <div
+            role="alert"
+            className="mb-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-700"
+          >
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{secondDelayError}</span>
+          </div>
+        )}
+
+        {autoSecondDelayResult && (
+          <div className="mb-5 rounded-xl border border-slate-200 bg-slate-50/80 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+              <div className="flex items-center gap-2 text-sm font-semibold text-[#0b1f3a]">
+                <Clock className="h-4 w-4 text-blue-600" aria-hidden="true" />
+                <span>
+                  Connecting Departure:{' '}
+                  {autoSecondDelayResult.transferStationName ||
+                    autoSecondDelayResult.transferStation}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <DataSourceBadge status={autoSecondDelayResult.dataStatus} />
+                {autoSecondDelayResult.source && (
+                  <span className="text-xs text-slate-500">
+                    via {autoSecondDelayResult.source}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-3">
+              <div>
+                <dt className="text-xs text-slate-500">Scheduled Departure</dt>
+                <dd className="mt-0.5 font-medium text-slate-900">
+                  {formatTimestamp(autoSecondDelayResult.scheduledDeparture)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">Expected Departure</dt>
+                <dd className="mt-0.5 font-medium text-slate-900">
+                  {formatTimestamp(autoSecondDelayResult.expectedDeparture)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">Departure Delay</dt>
+                <dd className="mt-0.5 font-bold text-[#0b1f3a]">
+                  {typeof autoSecondDelayResult.delayMinutes === 'number'
+                    ? `${autoSecondDelayResult.delayMinutes} min`
+                    : 'Unavailable (using scheduled)'}
+                </dd>
+              </div>
+            </dl>
+            {autoSecondDelayResult.message && (
+              <p className="mt-2.5 text-xs text-slate-600">{autoSecondDelayResult.message}</p>
+            )}
+          </div>
+        )}
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Input

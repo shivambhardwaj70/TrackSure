@@ -18,6 +18,9 @@ export function JourneyProvider({ children }) {
       scheduledDeparture: metadata.scheduledDeparture,
       estimatedDelayMinutes: metadata.estimatedDelayMinutes,
       transferMinutes: metadata.transferMinutes,
+      ...(typeof metadata.expectedDeparture === 'string' && metadata.expectedDeparture.trim()
+        ? { expectedDeparture: metadata.expectedDeparture.trim() }
+        : {}),
     };
 
     const baseState = {
