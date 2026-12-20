@@ -36,16 +36,19 @@
 - **Landing page (`/`):** Hero section, 3-step *How It Works*, core capabilities, and a clearly labeled static illustrative risk preview (60 min gap, 40 min delay, 15 min transfer → 5 min buffer, `HIGH` risk).
 - **Journey Planner (`/plan`):** Controlled form for source, transfer, and destination stations; journey date; explicit UTC offset (default `+05:30` IST); incoming train details and estimated delay; connecting train details (supporting midnight-crossing next-day departures); required transfer time; sample-data loader; reset; client-side validation (rejects missing fields, negative/decimal minutes, invalid dates, and reversed schedules); loading state; and duplicate-submit protection.
 - **Risk Analysis Dashboard (`/dashboard`):** Displays journey summary (with overnight indicator), risk badge, data-source badge (`LIVE`, `SAMPLE`, `STALE`, or `UNKNOWN`), remaining buffer summary, visual layover breakdown bar, incoming/connecting train cards, stale-data warning banner, loading/error/empty states, and retry/refresh actions.
-- **API & Mock Mode Separation:** Centralized Axios client (`src/services/api.js`) calling `POST /calculate-risk`, with local mock mode strictly gated behind `VITE_USE_MOCK_API=true`.
-- **Responsive Navigation:** Sticky navbar with active states and collapsible mobile drawer (`Home`, `Plan Journey`, `Dashboard`).
+- **Train Lookup (`/trains`):** Look up scheduled train details (`GET /train-details/{trainNumber}`) and live running status (`GET /train-status/{trainNumber}?date=YYYY-MM-DD`) by 5-digit train number, with data freshness badges (`LIVE`, `SCHEDULED`, `SAMPLE`, `UNAVAILABLE`), station stops table, and loading/empty/error states.
+- **API & Mock Mode Separation:** Centralized Axios client (`src/services/api.js`) calling `POST /calculate-risk`, `GET /train-details/{trainNumber}`, and `GET /train-status/{trainNumber}`, with local mock mode for risk calculation gated behind `VITE_USE_MOCK_API=true`.
+- **Responsive Navigation:** Sticky navbar with active states and collapsible mobile drawer (`Home`, `Plan Journey`, `Train Lookup`, `Dashboard`).
 
 ### Backend (`backend/`)
 - **Train connection risk calculation (`POST /calculate-risk`):** Strict ISO-8601 + explicit timezone parsing (rejects calendar rollovers like Feb 30 and missing offsets), non-negative finite number checks, midnight-crossing & mixed-timezone support, buffer calculation, and risk classification.
+- **Train running status (`GET /train-status/{trainNumber}?date=YYYY-MM-DD`):** Validates 5-digit train number and optional `YYYY-MM-DD` date, queries RailRadar `/v1/trains/{number}/live`, and classifies freshness as `LIVE`, `SCHEDULED`, or `UNAVAILABLE`.
+- **Train details & timetable (`GET /train-details/{trainNumber}`):** Validates 5-digit train number, queries RailRadar `/v1/trains/{number}`, and returns scheduled route/metadata labeled `SCHEDULED` (never `LIVE`).
 - **Health endpoint (`GET /health`):** Reports service status, environment, `dataStatus`, and timestamp.
 - **Calculation history (`GET /history`):** Queries stored calculations newest-first from DynamoDB using `pk = "CALC"` and composite sort key `sk = "<createdAt>#<calculationId>"` with `limit` (`1–50`) and base64url `nextToken` cursor pagination. *(Implemented in the backend API; not yet wired to a frontend UI page.)*
 - **Best-effort persistence:** `POST /calculate-risk` writes each calculation to DynamoDB and still returns the risk response if persistence fails transiently.
-- **Local DynamoDB support:** `DYNAMODB_ENDPOINT` switches the AWS SDK v3 `DynamoDBClient` to DynamoDB Local when supplied via `backend/env.local.json`, while defaulting to standard IAM-based AWS SDK configuration when unset.
-- **Infrastructure as Code (`backend/template.yaml`):** AWS SAM template defining HTTP API Gateway (with CORS preflight handling), three `arm64` Node.js 24 Lambda functions, least-privilege IAM policies (`PutItem` / `Query`), DynamoDB table (`PAY_PER_REQUEST`, encryption, PITR), and 14-day CloudWatch log retention.
+- **Local DynamoDB & provider configuration:** `DYNAMODB_ENDPOINT` switches the AWS SDK v3 `DynamoDBClient` to DynamoDB Local, while `TRAIN_API_BASE_URL` and `TRAIN_API_KEY` are supplied locally via gitignored `backend/.env.local.json`.
+- **Infrastructure as Code (`backend/template.yaml`):** AWS SAM template defining HTTP API Gateway (with CORS preflight handling), five `arm64` Node.js 24 Lambda functions, least-privilege IAM policies (`PutItem` / `Query`), DynamoDB table (`PAY_PER_REQUEST`, encryption, PITR), and 14-day CloudWatch log retention.
 
 ---
 
@@ -64,16 +67,24 @@ graph TD
             HHealth["HealthFunction (GET /health)"]
             HRisk["CalculateRiskFunction (POST /calculate-risk)"]
             HHistory["HistoryFunction (GET /history)"]
-            Logic["Risk Calculation & Validation (riskService.js / riskValidator.js)"]
+            HTrainStatus["GetTrainStatusFunction (GET /train-status/{trainNumber})"]
+            HTrainDetails["GetTrainDetailsFunction (GET /train-details/{trainNumber})"]
+            Logic["Risk & Train Services (riskService.js / trainService.js)"]
         end
         DDB["Amazon DynamoDB (RiskCalculationsTable)"]
     end
 
-    FE -->|"POST /calculate-risk (JSON)"| APIGW
+    RailRadar["RailRadar External API (api.railradar.in)"]
+
+    FE -->|"POST /calculate-risk, GET /train-*"| APIGW
     APIGW -->|"GET /health"| HHealth
     APIGW -->|"POST /calculate-risk"| HRisk
     APIGW -->|"GET /history"| HHistory
+    APIGW -->|"GET /train-status/{trainNumber}"| HTrainStatus
+    APIGW -->|"GET /train-details/{trainNumber}"| HTrainDetails
     HRisk -->|"Validate & compute"| Logic
+    HTrainStatus -->|"Fetch live status"| RailRadar
+    HTrainDetails -->|"Fetch timetable"| RailRadar
     HRisk -.->|"PutItem (deployed AWS)"| DDB
     HHistory -.->|"Query (deployed AWS)"| DDB
     HRisk -->|"PutItem (DYNAMODB_ENDPOINT set)"| DDBLocal
@@ -232,15 +243,64 @@ AWS_ACCESS_KEY_ID=local AWS_SECRET_ACCESS_KEY=local aws dynamodb create-table \
   --endpoint-url http://localhost:8000
 ```
 
+### `GET /train-status/{trainNumber}?date=YYYY-MM-DD`
+
+Queries RailRadar (`GET /v1/trains/{number}/live`) and returns normalized running status with explicit freshness (`LIVE`, `SCHEDULED`, or `UNAVAILABLE`).
+
+**Response (`200 OK`):**
+```json
+{
+  "trainNumber": "12919",
+  "trainName": "Malwa Express",
+  "journeyDate": "2026-12-20",
+  "runningStatus": "Running",
+  "delayMinutes": 25,
+  "currentStation": { "stationCode": "BPL", "stationName": "Bhopal Jn" },
+  "scheduledArrival": null,
+  "expectedArrival": null,
+  "stations": [],
+  "dataStatus": "LIVE",
+  "source": "RailRadar",
+  "lastUpdated": "2026-12-20T07:00:00.000Z",
+  "message": "Live train running status retrieved."
+}
+```
+
+### `GET /train-details/{trainNumber}`
+
+Queries RailRadar (`GET /v1/trains/{number}`) and returns scheduled train metadata and route stops labeled `SCHEDULED` (never `LIVE`).
+
+**Response (`200 OK`):**
+```json
+{
+  "trainNumber": "12919",
+  "trainName": "Malwa Express",
+  "trainType": "Superfast",
+  "sourceStation": "Dr. Ambedkar Nagar",
+  "destinationStation": "Shri Mata Vaishno Devi Katra",
+  "runningDays": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
+  "route": [],
+  "dataStatus": "SCHEDULED",
+  "source": "RailRadar",
+  "lastUpdated": "2026-12-20T07:00:00.000Z",
+  "message": "Scheduled train details and timetable retrieved."
+}
+```
+
+### Railway Data Provider & Limitations
+- **Provider:** RailRadar API (`https://api.railradar.in`) using header-based `Authorization: Bearer <TRAIN_API_KEY>`.
+- **Free tier limits:** 500 requests/month (~10–60 requests/minute), intended for evaluation/hackathon use (`429 RATE_LIMIT_EXCEEDED` when exhausted).
+- **Credentials:** Store `TRAIN_API_BASE_URL` and `TRAIN_API_KEY` only in gitignored `backend/.env.local.json` (mode `600`); never commit keys or expose them to the frontend.
+
 ### 3. Start the SAM Local API
 
-`backend/env.local.json` supplies `TABLE_NAME=RiskCalculationsTable` and `DYNAMODB_ENDPOINT=http://host.docker.internal:8000` to all three Lambda functions without hardcoding local URLs into `backend/template.yaml`.
+`backend/.env.local.json` (copied from `backend/env.local.json` and populated locally with your RailRadar key) supplies `TABLE_NAME`, `DYNAMODB_ENDPOINT`, `TRAIN_API_BASE_URL`, and `TRAIN_API_KEY` to the Lambda containers:
 
 ```bash
 cd backend
 sam validate --lint --region ap-south-1
 sam build
-sam local start-api --env-vars env.local.json
+sam local start-api --env-vars .env.local.json
 ```
 
 The local API listens on `http://127.0.0.1:3000`. Quick check:
@@ -248,6 +308,8 @@ The local API listens on `http://127.0.0.1:3000`. Quick check:
 ```bash
 curl http://127.0.0.1:3000/health
 curl "http://127.0.0.1:3000/history?limit=10"
+curl "http://127.0.0.1:3000/train-details/12919"
+curl "http://127.0.0.1:3000/train-status/12919?date=2026-12-20"
 ```
 
 *(Note: On Linux Docker, pass `--add-host host.docker.internal:host-gateway` if `host.docker.internal` does not resolve. When finished, stop the container with `docker rm -f tracksure-dynamodb`.)*
@@ -299,11 +361,11 @@ npm run build
 
 | Check | Result |
 | --- | --- |
-| `npm --prefix backend test` | **Passed** — `36/36` tests across `7` suites (`0` failed, `50.2ms`) covering `LOW`/`MEDIUM`/`HIGH`/`MISSED`, boundary values (`30/29/15/14/1/0/-1`), midnight & year rollovers, mixed timezones, invalid/missing/negative/non-finite inputs, handler HTTP contracts (`POST`, `base64`, `OPTIONS`, `405`, `GET /health`), repository pagination/error wrapping (mocked DocumentClient), and `DYNAMODB_ENDPOINT` local vs. production config |
-| `npm --prefix backend run check` | **Passed** — all 10 backend source files syntax-checked |
+| `npm --prefix backend test` | **Passed** — `47/47` tests across `10` suites (`0` failed, `44.1ms`) covering risk thresholds, midnight/timezone math, validation, handler contracts, DynamoDB repository/pagination/endpoint config, and RailRadar train lookup (`LIVE`/`SCHEDULED`/`UNAVAILABLE`, timeouts, network errors, rate limits, missing fields) |
+| `npm --prefix backend run check` | **Passed** — all 14 backend source files syntax-checked |
 | `sam validate --lint --region ap-south-1` | **Passed** — `backend/template.yaml` is a valid SAM template |
-| `sam build` | **Passed** — built `nodejs24.x` (`arm64`) artifacts for `CalculateRiskFunction`, `HistoryFunction`, and `HealthFunction` |
-| `npm run build` (frontend) | **Passed** — Vite production build succeeded (`dist/` built in `644ms`) |
+| `sam build` | **Passed** — built `nodejs24.x` (`arm64`) artifacts for all 5 Lambda functions |
+| `npm run build` (frontend) | **Passed** — Vite production build succeeded (`dist/` built in `684ms`) |
 | Frontend validation assertions | **Passed** — core risk scenarios, midnight crossing, negative/decimal/missing input checks, and `UNKNOWN` risk normalization verified via Node script (no automated test framework is configured in root `package.json`) |
 
 *(Not yet executed automatically in this workspace: live AWS cloud deployment, end-to-end Docker + `sam local start-api` HTTP round-trips, and automated browser/viewport E2E tests.)*
