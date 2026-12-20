@@ -46,6 +46,7 @@ export function createGetHistoryHandler(dependencies = {}) {
           code: error?.code,
           name: error?.name,
           message: error?.message,
+          details: error?.details,
         });
       }
       return errorResponse(error);

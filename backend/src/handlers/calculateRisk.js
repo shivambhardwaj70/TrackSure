@@ -77,6 +77,7 @@ export function createCalculateRiskHandler(dependencies = {}) {
         logger.error('Failed to persist risk calculation', {
           code: dbError?.code,
           message: dbError?.message,
+          details: dbError?.details,
         });
       }
 
