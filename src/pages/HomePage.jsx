@@ -7,6 +7,8 @@ import {
   FileText,
   Gauge,
   GitFork,
+  History,
+  Route,
   ShieldAlert,
   Timer,
   TrainFront,
@@ -17,51 +19,63 @@ import Card from '../components/common/Card.jsx';
 const STEPS = [
   {
     step: '01',
-    title: 'Enter journey details',
+    title: 'Plan Your Two-Train Journey',
     description:
-      'Add your source, transfer, and destination stations along with train schedules, estimated delay, and walking transfer time.',
+      'Enter your incoming and connecting train numbers, load their routes, select a common transfer station and downstream destination, and set your required platform transfer time.',
     icon: FileText,
   },
   {
     step: '02',
-    title: 'Calculate connection buffer',
+    title: 'Track Delays & Calculate Connection Buffer',
     description:
-      'Subtract incoming delay and required platform transfer time from your scheduled gap to reveal your true remaining buffer.',
+      'Fetch available train status data for incoming arrival and connecting departure delays, or use manual delay as a fallback, to calculate your true remaining buffer including overnight journeys.',
     icon: Timer,
   },
   {
     step: '03',
-    title: 'Understand connection risk',
+    title: 'Assess Risk & Find Alternative Connections',
     description:
-      'Get a clear LOW, MEDIUM, HIGH, or MISSED risk rating with a plain-language explanation before you reach the junction.',
+      'Get a LOW, MEDIUM, HIGH, or MISSED risk rating with clear explanations. When risk is high or missed, explore alternative connecting trains, select one, and recalculate.',
     icon: ShieldAlert,
   },
 ];
 
 const FEATURES = [
   {
-    title: 'Connection Risk Analysis',
+    title: 'Two-Train Route Validation',
     description:
-      'Classifies every transfer into LOW, MEDIUM, HIGH, or MISSED using transparent, threshold-based buffer rules.',
-    icon: Gauge,
+      'Load both train routes, validate a common halting transfer station, and ensure your destination is downstream on the connecting train’s route.',
+    icon: Route,
   },
   {
-    title: 'Delay-Based Buffer Calculation',
+    title: 'Automatic Arrival & Departure Delay Tracking',
     description:
-      'Accounts for fog delays and real platform transfer durations — including overnight, midnight-crossing journeys.',
+      'Calculate incoming train arrival delays and connecting train departure delays using available railway status data, with manual fallback.',
     icon: Clock,
   },
   {
-    title: 'Alternative Connections',
+    title: 'Connection Buffer & Risk Analysis',
     description:
-      'Designed to help travelers spot tight connections early so they can plan safer backup trains before getting stranded.',
+      'Compute the effective connection buffer after expected train delays and required transfer time, then classify risk into LOW, MEDIUM, HIGH, or MISSED.',
+    icon: Gauge,
+  },
+  {
+    title: 'Alternative Connecting Trains',
+    description:
+      'Find and rank safer alternative connecting trains when available, select a replacement train, and recalculate your connection risk.',
     icon: GitFork,
   },
   {
-    title: 'Risk Explanations',
+    title: 'Explainable Risk Results',
     description:
-      'Translates raw minute math into concise, actionable messages that explain exactly how much breathing room remains.',
+      'Show the remaining buffer, data freshness status, risk classification, and clear explanations of the factors affecting connection safety.',
     icon: AlertTriangle,
+  },
+  {
+    title: 'Journey History',
+    description:
+      'Automatically save risk calculations and retrieve recent journey evaluations through the backend history API.',
+    icon: History,
   },
 ];
 
@@ -80,7 +94,7 @@ export default function HomePage() {
         <div className="space-y-6 lg:col-span-7">
           <div className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3.5 py-1 text-xs font-semibold text-blue-700">
             <CloudFog className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Fog Mode · Smart Train Connection Assistant</span>
+            <span>TrackSure · Smart Train Connection Assistant</span>
           </div>
 
           <h1 className="text-4xl font-extrabold tracking-tight text-[#0b1f3a] sm:text-5xl">
@@ -88,9 +102,9 @@ export default function HomePage() {
           </h1>
 
           <p className="max-w-xl text-base leading-relaxed text-slate-600 sm:text-lg">
-            Winter fog delays turn comfortable layovers into sprints. Fog Mode calculates your
-            real connection buffer after delays and transfer time so you know your risk before
-            you step off the platform.
+            Plan two-train connections with confidence. TrackSure tracks incoming arrival delays,
+            connecting departure delays, and platform transfer times to calculate your connection
+            risk and recommend safer alternative trains.
           </p>
 
           <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -173,7 +187,7 @@ export default function HomePage() {
             How It Works
           </p>
           <h2 className="mt-1 text-2xl font-bold tracking-tight text-[#0b1f3a] sm:text-3xl">
-            Three steps from schedule to clarity
+            From journey planning to safer train connections.
           </h2>
         </div>
 
@@ -298,7 +312,7 @@ export default function HomePage() {
 
           <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 pt-5">
             <p className="text-xs text-slate-500">
-              Note: Values above are static illustrative examples, not live railway data.
+              Note: Values above are static illustrative demonstrations, not live railway data.
             </p>
             <Link to="/plan">
               <Button variant="primary" size="md">
