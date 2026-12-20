@@ -13,5 +13,7 @@ export function getConfig() {
     logLevel: (process.env.LOG_LEVEL || 'info').trim().toLowerCase(),
     tableName: (process.env.TABLE_NAME || '').trim(),
     dynamodbEndpoint: (process.env.DYNAMODB_ENDPOINT || '').trim(),
+    trainApiBaseUrl: (process.env.TRAIN_API_BASE_URL || '').trim().replace(/\/+$/, ''),
+    trainApiKey: (process.env.TRAIN_API_KEY || '').trim(),
   };
 }

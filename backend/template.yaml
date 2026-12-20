@@ -144,6 +144,54 @@ Resources:
       LogGroupName: !Sub /aws/lambda/${HealthFunction}
       RetentionInDays: 14
 
+  GetTrainStatusFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: src/handlers/getTrainStatus.handler
+      Description: Retrieves live train running status for GET /train-status/{trainNumber}.
+      Environment:
+        Variables:
+          TRAIN_API_BASE_URL: https://api.railradar.in
+          TRAIN_API_KEY: ''
+      Events:
+        TrainStatusGet:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogModeHttpApi
+            Path: /train-status/{trainNumber}
+            Method: GET
+
+  GetTrainStatusLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${GetTrainStatusFunction}
+      RetentionInDays: 14
+
+  GetTrainDetailsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: src/handlers/getTrainDetails.handler
+      Description: Retrieves scheduled train details and timetable for GET /train-details/{trainNumber}.
+      Environment:
+        Variables:
+          TRAIN_API_BASE_URL: https://api.railradar.in
+          TRAIN_API_KEY: ''
+      Events:
+        TrainDetailsGet:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogModeHttpApi
+            Path: /train-details/{trainNumber}
+            Method: GET
+
+  GetTrainDetailsLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${GetTrainDetailsFunction}
+      RetentionInDays: 14
+
 Outputs:
   ApiBaseUrl:
     Description: Base URL for frontend VITE_API_BASE_URL
@@ -157,6 +205,12 @@ Outputs:
   HealthEndpoint:
     Description: GET endpoint for API health check
     Value: !Sub https://${FogModeHttpApi}.execute-api.${AWS::Region}.amazonaws.com/health
+  TrainStatusEndpoint:
+    Description: GET endpoint for live train running status
+    Value: !Sub https://${FogModeHttpApi}.execute-api.${AWS::Region}.amazonaws.com/train-status/{trainNumber}
+  TrainDetailsEndpoint:
+    Description: GET endpoint for scheduled train details and timetable
+    Value: !Sub https://${FogModeHttpApi}.execute-api.${AWS::Region}.amazonaws.com/train-details/{trainNumber}
   RiskCalculationsTableName:
     Description: DynamoDB table storing journey risk calculations
     Value: !Ref RiskCalculationsTable
