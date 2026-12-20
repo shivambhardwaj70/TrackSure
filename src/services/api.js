@@ -15,7 +15,14 @@ export const apiClient = axios.create({
   },
 });
 
-const VALID_DATA_STATUSES = new Set(['LIVE', 'SAMPLE', 'STALE', 'UNKNOWN']);
+const VALID_DATA_STATUSES = new Set([
+  'LIVE',
+  'SCHEDULED',
+  'SAMPLE',
+  'STALE',
+  'UNAVAILABLE',
+  'UNKNOWN',
+]);
 
 function normalizeDataStatus(status) {
   if (typeof status !== 'string') return 'UNKNOWN';
@@ -114,6 +121,57 @@ export async function calculateRisk(payload) {
   try {
     const response = await apiClient.post('/calculate-risk', requestBody);
     return normalizeRiskResponse(response.data);
+  } catch (error) {
+    throw new Error(extractApiErrorMessage(error));
+  }
+}
+
+function unwrapLambdaPayload(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw new Error('Unexpected response format received from the train data API.');
+  }
+  if (typeof data.body === 'string') {
+    try {
+      return JSON.parse(data.body);
+    } catch {
+      throw new Error('API returned an unreadable response body.');
+    }
+  }
+  return data;
+}
+
+export async function fetchTrainDetails(trainNumber) {
+  if (!API_BASE_URL) {
+    throw new Error('Backend API URL is not configured. Set VITE_API_BASE_URL in your .env file.');
+  }
+
+  try {
+    const response = await apiClient.get(`/train-details/${encodeURIComponent(trainNumber.trim())}`);
+    const body = unwrapLambdaPayload(response.data);
+    return {
+      ...body,
+      dataStatus: normalizeDataStatus(body.dataStatus),
+    };
+  } catch (error) {
+    throw new Error(extractApiErrorMessage(error));
+  }
+}
+
+export async function fetchTrainStatus(trainNumber, date) {
+  if (!API_BASE_URL) {
+    throw new Error('Backend API URL is not configured. Set VITE_API_BASE_URL in your .env file.');
+  }
+
+  try {
+    const params = date ? { date } : undefined;
+    const response = await apiClient.get(`/train-status/${encodeURIComponent(trainNumber.trim())}`, {
+      params,
+    });
+    const body = unwrapLambdaPayload(response.data);
+    return {
+      ...body,
+      dataStatus: normalizeDataStatus(body.dataStatus),
+    };
   } catch (error) {
     throw new Error(extractApiErrorMessage(error));
   }

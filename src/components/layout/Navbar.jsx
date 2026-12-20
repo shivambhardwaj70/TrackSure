@@ -5,6 +5,7 @@ import { Menu, TrainFront, X } from 'lucide-react';
 const NAV_LINKS = [
   { to: '/', label: 'Home', end: true },
   { to: '/plan', label: 'Plan Journey' },
+  { to: '/trains', label: 'Train Lookup' },
   { to: '/dashboard', label: 'Dashboard' },
 ];
 

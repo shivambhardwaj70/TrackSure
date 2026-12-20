@@ -1,10 +1,15 @@
-import { Database, Radio, ServerCrash } from 'lucide-react';
+import { AlertCircle, CalendarClock, Database, Radio, ServerCrash } from 'lucide-react';
 
 const STATUS_STYLES = {
   LIVE: {
     label: 'LIVE DATA',
     className: 'border-emerald-200 bg-emerald-50 text-emerald-700',
     icon: Radio,
+  },
+  SCHEDULED: {
+    label: 'SCHEDULED',
+    className: 'border-blue-200 bg-blue-50 text-blue-700',
+    icon: CalendarClock,
   },
   SAMPLE: {
     label: 'SAMPLE DATA',
@@ -15,6 +20,11 @@ const STATUS_STYLES = {
     label: 'STALE DATA',
     className: 'border-orange-200 bg-orange-50 text-orange-800',
     icon: ServerCrash,
+  },
+  UNAVAILABLE: {
+    label: 'UNAVAILABLE',
+    className: 'border-red-200 bg-red-50 text-red-700',
+    icon: AlertCircle,
   },
   UNKNOWN: {
     label: 'SOURCE UNKNOWN',
