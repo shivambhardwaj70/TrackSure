@@ -6,12 +6,33 @@ import JourneySummary from '../components/dashboard/JourneySummary.jsx';
 import RiskCard from '../components/dashboard/RiskCard.jsx';
 import BufferCard from '../components/dashboard/BufferCard.jsx';
 import TrainCard from '../components/dashboard/TrainCard.jsx';
+import AlternativeTrainsSection from '../components/dashboard/AlternativeTrainsSection.jsx';
 import { useJourney } from '../hooks/JourneyContext.jsx';
+import { validateJourneyForm } from '../utils/validation.js';
 
 export default function DashboardPage() {
-  const { submission, retryLastCheck } = useJourney();
+  const { setFormData, submission, checkConnection, retryLastCheck } = useJourney();
   const isLoading = Boolean(submission?.isLoading);
   const error = submission?.error;
+
+  const handleSelectAlternative = async (alt) => {
+    if (!submission?.journey) return;
+
+    const depMatch = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(alt.scheduledDeparture || '');
+    const updatedJourney = {
+      ...submission.journey,
+      secondTrainNumber: alt.trainNumber,
+      secondTrainName: alt.trainName,
+      ...(depMatch ? { departureDate: depMatch[1], departureTime: depMatch[2] } : {}),
+    };
+
+    const allowNegativeDelay = Number(updatedJourney.estimatedDelayMinutes) < 0;
+    const validation = validateJourneyForm(updatedJourney, { allowNegativeDelay });
+    if (!validation.isValid) return;
+
+    setFormData(updatedJourney);
+    await checkConnection(updatedJourney, validation.metadata);
+  };
 
   if (isLoading) {
     return (
@@ -124,6 +145,14 @@ export default function DashboardPage() {
         message={result.message}
         dataStatus={result.dataStatus}
       />
+
+      {(result.riskLevel === 'HIGH' || result.riskLevel === 'MISSED') && (
+        <AlternativeTrainsSection
+          journey={journey}
+          metadata={metadata}
+          onSelectTrain={handleSelectAlternative}
+        />
+      )}
 
       <BufferCard
         scheduledGapMinutes={metadata?.scheduledGapMinutes}

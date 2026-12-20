@@ -197,3 +197,35 @@ export async function calculateDelay({ trainNumber, transferStation, journeyDate
     throw new Error(extractApiErrorMessage(error));
   }
 }
+
+export async function recommendAlternatives({
+  incomingTrainNumber,
+  transferStation,
+  destinationStation,
+  journeyDate,
+  expectedArrival,
+  minimumTransferMinutes,
+}) {
+  if (!API_BASE_URL) {
+    throw new Error('Backend API URL is not configured. Set VITE_API_BASE_URL in your .env file.');
+  }
+
+  try {
+    const response = await apiClient.post('/recommend-alternatives', {
+      incomingTrainNumber,
+      transferStation,
+      destinationStation,
+      journeyDate,
+      expectedArrival,
+      minimumTransferMinutes,
+    });
+    const body = unwrapLambdaPayload(response.data);
+    return {
+      ...body,
+      dataStatus: normalizeDataStatus(body.dataStatus),
+      alternatives: Array.isArray(body.alternatives) ? body.alternatives : [],
+    };
+  } catch (error) {
+    throw new Error(extractApiErrorMessage(error));
+  }
+}

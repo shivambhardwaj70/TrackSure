@@ -58,3 +58,42 @@ export function formatTimestamp(isoString, fallbackOffset = DEFAULT_TIMEZONE_OFF
   const tzLabel = tz === 'Z' ? 'UTC' : `UTC${tz || fallbackOffset}`;
   return `${date} · ${time} (${tzLabel})`;
 }
+
+/**
+ * Add minutes to an ISO-8601 timestamp while preserving its explicit UTC offset.
+ */
+export function addMinutesToIso(isoString, minutes) {
+  if (!isoString || typeof minutes !== 'number' || !Number.isFinite(minutes)) return null;
+  const epochMs = Date.parse(isoString);
+  if (Number.isNaN(epochMs)) return null;
+
+  const tzMatch = /(Z|[+-]\d{2}:\d{2})$/.exec(isoString.trim());
+  const offset = tzMatch ? tzMatch[1] : DEFAULT_TIMEZONE_OFFSET;
+
+  let offsetMinutes = 0;
+  if (offset !== 'Z') {
+    const sign = offset[0] === '+' ? 1 : -1;
+    const [oh, om] = offset.slice(1).split(':').map(Number);
+    offsetMinutes = sign * (oh * 60 + om);
+  }
+
+  const shifted = new Date(epochMs + minutes * 60000 + offsetMinutes * 60000);
+  const y = shifted.getUTCFullYear();
+  const m = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(shifted.getUTCDate()).padStart(2, '0');
+  const hh = String(shifted.getUTCHours()).padStart(2, '0');
+  const mm = String(shifted.getUTCMinutes()).padStart(2, '0');
+  const ss = String(shifted.getUTCSeconds()).padStart(2, '0');
+  return `${y}-${m}-${d}T${hh}:${mm}:${ss}${offset}`;
+}
+
+/**
+ * Extract a station code from inputs like "Kanpur Central (CNB)" or "PNBE".
+ */
+export function extractStationCode(stationInput) {
+  if (typeof stationInput !== 'string') return '';
+  const trimmed = stationInput.trim();
+  const parenMatch = /\(([A-Za-z0-9]{1,10})\)\s*$/.exec(trimmed);
+  if (parenMatch) return parenMatch[1].toUpperCase();
+  return trimmed.toUpperCase();
+}
