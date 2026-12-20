@@ -51,7 +51,7 @@
 - **Automatic transfer-station delay calculation (`POST /calculate-delay`):** Validates `trainNumber`, `transferStation`, and `journeyDate`; fetches live status from RailRadar; matches the exact halting transfer station on the route (rejecting missing, non-halting, or ambiguous stations); and computes `Delay = Expected arrival at transfer station - Scheduled arrival at transfer station` (supporting late, on-time, and early arrivals) without substituting train-wide delays or fabricating missing ETAs.
 - **Auto-delay risk calculation (`POST /calculate-risk`):** Supports both manual `estimatedDelayMinutes` and automatic delay lookup when `trainNumber`, `transferStation`, and `journeyDate` are provided without `estimatedDelayMinutes` (returning `422 LIVE_DELAY_UNAVAILABLE` if live data is missing so the UI can fall back to manual entry).
 - **Alternative connecting train recommendations (`POST /recommend-alternatives`):** Queries RailRadar `GET /v1/trains/between/{from}/{to}?date=...&live=true` (including next-day lookup for late-evening arrivals), verifies transfer halt and route order (`to.sequence > from.sequence`), excludes the incoming train, early departures, and `MISSED` buffers, and ranks valid alternatives by `LOW` → `MEDIUM` → `HIGH` risk then earliest departure.
-- **Infrastructure as Code (`backend/template.yaml`):** AWS SAM template defining HTTP API Gateway (with CORS preflight handling), seven `arm64` Node.js 24 Lambda functions, least-privilege IAM policies (`PutItem` / `Query`), DynamoDB table (`PAY_PER_REQUEST`, encryption, PITR), and 14-day CloudWatch log retention.
+- **Infrastructure as Code (`backend/template.yaml`):** AWS SAM template defining HTTP API Gateway (with CORS preflight handling), seven `arm64` Node.js 24 Lambda functions, least-privilege IAM policies (`PutItem` / `Query`), DynamoDB table (`PAY_PER_REQUEST`, encryption, PITR), and 14-day CloudWatch log retention. *(Current supported workflow is local-first via SAM Local and DynamoDB Local; AWS deployment is not part of the current setup.)*
 
 ---
 
@@ -220,48 +220,6 @@ Returns recent calculations stored in DynamoDB (newest first, `limit` `1–50`, 
 }
 ```
 
----
-
-## Local Setup & Execution
-
-### Prerequisites
-- Node.js `>= 24.0.0` (backend engine requirement) and npm
-- Docker Desktop (for DynamoDB Local and SAM local execution)
-- AWS SAM CLI
-- AWS CLI (used only with dummy local keys to create the local table)
-
-### 1. Install dependencies
-
-The frontend has npm dependencies; the backend has **zero external npm runtime dependencies** (built-in Node.js modules + AWS SDK v3 provided by the Lambda runtime).
-
-```bash
-# From repository root (frontend)
-npm install
-```
-
-### 2. Start Docker & DynamoDB Local
-
-Start the `tracksure-dynamodb` container:
-
-```bash
-docker run -d \
-  --name tracksure-dynamodb \
-  -p 8000:8000 \
-  amazon/dynamodb-local
-```
-
-Create the local `RiskCalculationsTable` matching `backend/template.yaml`:
-
-```bash
-AWS_ACCESS_KEY_ID=local AWS_SECRET_ACCESS_KEY=local aws dynamodb create-table \
-  --table-name RiskCalculationsTable \
-  --attribute-definitions AttributeName=pk,AttributeType=S AttributeName=sk,AttributeType=S \
-  --key-schema AttributeName=pk,KeyType=HASH AttributeName=sk,KeyType=RANGE \
-  --billing-mode PAY_PER_REQUEST \
-  --region ap-south-1 \
-  --endpoint-url http://localhost:8000
-```
-
 ### `POST /calculate-delay`
 
 Calculates the incoming train's expected delay at the exact transfer station using RailRadar live running status.
@@ -378,15 +336,76 @@ Queries RailRadar (`GET /v1/trains/{number}`) and returns scheduled train metada
 - **Free tier limits:** 500 requests/month (~10–60 requests/minute), intended for evaluation/hackathon use (`429 RATE_LIMIT_EXCEEDED` when exhausted).
 - **Credentials:** Store `TRAIN_API_BASE_URL` and `TRAIN_API_KEY` only in gitignored `backend/.env.local.json` (mode `600`); never commit keys or expose them to the frontend.
 
-### 3. Start the SAM Local API
+---
 
-`backend/.env.local.json` (copied from `backend/env.local.json` and populated locally with your RailRadar key) supplies `TABLE_NAME`, `DYNAMODB_ENDPOINT`, `TRAIN_API_BASE_URL`, and `TRAIN_API_KEY` to the Lambda containers:
+## Local Setup & Execution
+
+> **Local-first application:** TrackSure is currently run locally using React + Vite, Node.js 24, AWS SAM Local, Docker, DynamoDB Local, and the RailRadar API. AWS cloud deployment is not part of the current project setup.
+
+### Prerequisites
+- Node.js `>= 24.0.0` (backend engine requirement) and npm
+- Docker Desktop (for DynamoDB Local and SAM local execution)
+- AWS SAM CLI
+- AWS CLI (used only with dummy local keys to create the local table)
+
+### 1. Install dependencies
+
+The frontend has npm dependencies; the backend has **zero external npm runtime dependencies** (built-in Node.js modules + AWS SDK v3 provided by the Lambda runtime).
+
+```bash
+# From repository root (frontend)
+npm install
+```
+
+### 2. Start Docker & DynamoDB Local
+
+Start the `tracksure-dynamodb` container:
+
+```bash
+docker run -d \
+  --name tracksure-dynamodb \
+  -p 8000:8000 \
+  amazon/dynamodb-local
+```
+
+Create the local `RiskCalculationsTable` matching `backend/template.yaml`:
+
+```bash
+AWS_ACCESS_KEY_ID=local AWS_SECRET_ACCESS_KEY=local aws dynamodb create-table \
+  --table-name RiskCalculationsTable \
+  --attribute-definitions AttributeName=pk,AttributeType=S AttributeName=sk,AttributeType=S \
+  --key-schema AttributeName=pk,KeyType=HASH AttributeName=sk,KeyType=RANGE \
+  --billing-mode PAY_PER_REQUEST \
+  --region ap-south-1 \
+  --endpoint-url http://localhost:8000
+```
+
+### 3. Configure local RailRadar credentials
+
+Copy the tracked placeholder template to the gitignored local override file and restrict permissions:
+
+```bash
+cd backend
+cp env.local.json .env.local.json
+chmod 600 .env.local.json
+```
+
+Open `backend/.env.local.json` in your editor and replace `rg_YOUR_RAILRADAR_API_KEY` with your real RailRadar key in all four train-data function blocks (`GetTrainStatusFunction`, `GetTrainDetailsFunction`, `CalculateDelayFunction`, `RecommendAlternativesFunction`). Never commit `backend/.env.local.json`.
+
+### 4. Start the SAM Local API
 
 ```bash
 cd backend
 sam validate --lint --region ap-south-1
-sam build
-sam local start-api --env-vars .env.local.json
+sam build --region ap-south-1
+sam local start-api --env-vars .env.local.json --region ap-south-1 --port 3000
+```
+
+On **macOS Docker Desktop** (if `/var/run/docker.sock` is absent and SAM cannot find Docker), use:
+
+```bash
+DOCKER_HOST=unix://$HOME/.docker/run/docker.sock \
+sam local start-api --env-vars .env.local.json --region ap-south-1 --port 3000
 ```
 
 The local API listens on `http://127.0.0.1:3000`. Quick check:
@@ -396,11 +415,30 @@ curl http://127.0.0.1:3000/health
 curl "http://127.0.0.1:3000/history?limit=10"
 curl "http://127.0.0.1:3000/train-details/12919"
 curl "http://127.0.0.1:3000/train-status/12919?date=2026-12-20"
+
+curl -X POST http://127.0.0.1:3000/calculate-delay \
+  -H "Content-Type: application/json" \
+  -d '{
+    "trainNumber": "12919",
+    "transferStation": "BCH",
+    "journeyDate": "2026-12-20"
+  }'
+
+curl -X POST http://127.0.0.1:3000/recommend-alternatives \
+  -H "Content-Type: application/json" \
+  -d '{
+    "incomingTrainNumber": "12919",
+    "transferStation": "BPL",
+    "destinationStation": "NDLS",
+    "journeyDate": "2026-12-20",
+    "expectedArrival": "2026-12-20T14:59:00+05:30",
+    "minimumTransferMinutes": 15
+  }'
 ```
 
 *(Note: On Linux Docker, pass `--add-host host.docker.internal:host-gateway` if `host.docker.internal` does not resolve. When finished, stop the container with `docker rm -f tracksure-dynamodb`.)*
 
-### 4. Start the React Frontend
+### 5. Start the React Frontend
 
 In a new terminal at the repository root:
 
