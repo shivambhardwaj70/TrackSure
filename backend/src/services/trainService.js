@@ -300,3 +300,55 @@ export async function getTrainDetails(trainNumber, options = {}) {
       : 'Train details are currently unavailable.',
   };
 }
+
+/**
+ * Search trains running between two station codes on a given date via RailRadar.
+ * Uses GET /v1/trains/between/{from}/{to}?date=YYYY-MM-DD&live=true.
+ */
+export async function searchTrainsBetweenStations(fromCode, toCode, date, options = {}) {
+  const queryParts = [];
+  if (date) queryParts.push(`date=${encodeURIComponent(date)}`);
+  queryParts.push('live=true');
+  const query = `?${queryParts.join('&')}`;
+
+  try {
+    const data = await fetchFromProvider(
+      `/v1/trains/between/${encodeURIComponent(fromCode)}/${encodeURIComponent(toCode)}${query}`,
+      options
+    );
+
+    const rawTrains = Array.isArray(data.trains)
+      ? data.trains
+      : Array.isArray(data)
+        ? data
+        : [];
+
+    const hasLive = rawTrains.some(
+      (item) => item?.live && typeof item.live === 'object'
+    );
+
+    return {
+      trains: rawTrains,
+      dataStatus:
+        rawTrains.length === 0
+          ? DATA_STATUSES.SCHEDULED
+          : hasLive
+            ? DATA_STATUSES.LIVE
+            : DATA_STATUSES.SCHEDULED,
+      source: PROVIDER_NAME,
+      lastUpdated:
+        data.lastUpdated || data.lastUpdatedAt || new Date().toISOString(),
+    };
+  } catch (error) {
+    // 404 from /trains/between means no trains found for this pair/date
+    if (error instanceof AppError && error.statusCode === 404) {
+      return {
+        trains: [],
+        dataStatus: DATA_STATUSES.SCHEDULED,
+        source: PROVIDER_NAME,
+        lastUpdated: new Date().toISOString(),
+      };
+    }
+    throw error;
+  }
+}

@@ -1,6 +1,8 @@
 import { ValidationError } from '../utils/errors.js';
+import { parseIsoTimestampWithTimezone } from './riskValidator.js';
 
 const TRAIN_NUMBER_REGEX = /^\d{5}$/;
+const STATION_CODE_REGEX = /^[A-Za-z0-9]{1,10}$/;
 const DATE_REGEX = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 export function validateTrainNumber(rawTrainNumber) {
@@ -107,5 +109,68 @@ export function validateCalculateDelayInput(payload) {
     trainNumber,
     transferStation,
     journeyDate,
+  };
+}
+
+export function validateStationCode(rawCode, fieldName) {
+  if (typeof rawCode !== 'string' || !rawCode.trim()) {
+    throw new ValidationError(`${fieldName} is required.`, { field: fieldName });
+  }
+  const normalized = rawCode.trim().toUpperCase();
+  if (!STATION_CODE_REGEX.test(normalized)) {
+    throw new ValidationError(
+      `${fieldName} must be a valid station code (1–10 alphanumeric characters, e.g. PNBE).`,
+      { field: fieldName }
+    );
+  }
+  return normalized;
+}
+
+export function validateRecommendAlternativesInput(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new ValidationError('Request body must be a JSON object.');
+  }
+
+  const incomingTrainNumber = validateTrainNumber(payload.incomingTrainNumber);
+  const transferStation = validateStationCode(payload.transferStation, 'transferStation');
+  const destinationStation = validateStationCode(
+    payload.destinationStation,
+    'destinationStation'
+  );
+
+  if (transferStation === destinationStation) {
+    throw new ValidationError(
+      'destinationStation must be different from transferStation.',
+      { field: 'destinationStation' }
+    );
+  }
+
+  const journeyDate = validateRequiredDate(payload.journeyDate, 'journeyDate');
+  const expectedArrivalEpochMs = parseIsoTimestampWithTimezone(
+    payload.expectedArrival,
+    'expectedArrival'
+  );
+
+  const minTransfer = payload.minimumTransferMinutes;
+  if (
+    typeof minTransfer !== 'number' ||
+    !Number.isFinite(minTransfer) ||
+    minTransfer < 0 ||
+    minTransfer > 1440
+  ) {
+    throw new ValidationError(
+      'minimumTransferMinutes must be a finite number between 0 and 1440.',
+      { field: 'minimumTransferMinutes' }
+    );
+  }
+
+  return {
+    incomingTrainNumber,
+    transferStation,
+    destinationStation,
+    journeyDate,
+    expectedArrival: payload.expectedArrival.trim(),
+    expectedArrivalEpochMs,
+    minimumTransferMinutes: minTransfer,
   };
 }
