@@ -176,3 +176,24 @@ export async function fetchTrainStatus(trainNumber, date) {
     throw new Error(extractApiErrorMessage(error));
   }
 }
+
+export async function calculateDelay({ trainNumber, transferStation, journeyDate }) {
+  if (!API_BASE_URL) {
+    throw new Error('Backend API URL is not configured. Set VITE_API_BASE_URL in your .env file.');
+  }
+
+  try {
+    const response = await apiClient.post('/calculate-delay', {
+      trainNumber: trainNumber.trim(),
+      transferStation: transferStation.trim(),
+      journeyDate,
+    });
+    const body = unwrapLambdaPayload(response.data);
+    return {
+      ...body,
+      dataStatus: normalizeDataStatus(body.dataStatus),
+    };
+  } catch (error) {
+    throw new Error(extractApiErrorMessage(error));
+  }
+}

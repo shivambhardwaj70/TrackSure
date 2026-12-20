@@ -3,7 +3,7 @@ import { crossesMidnight, diffMinutes, toIsoWithOffset } from './time.js';
 const MAX_DELAY_MINUTES = 1440; // 24 hours sanity cap
 const MAX_TRANSFER_MINUTES = 360; // 6 hours sanity cap
 
-function parseNonNegativeMinutes(rawValue, label, max) {
+function parseDelayMinutes(rawValue, label, max, allowNegative = false) {
   if (rawValue === '' || rawValue === null || rawValue === undefined) {
     return { error: `${label} is required.` };
   }
@@ -11,13 +11,13 @@ function parseNonNegativeMinutes(rawValue, label, max) {
   if (!Number.isFinite(num)) {
     return { error: `${label} must be a valid number.` };
   }
-  if (num < 0) {
+  if (!allowNegative && num < 0) {
     return { error: `${label} cannot be negative.` };
   }
   if (!Number.isInteger(num)) {
     return { error: `${label} must be a whole number of minutes.` };
   }
-  if (num > max) {
+  if (num > max || num < -max) {
     return { error: `${label} cannot exceed ${max} minutes.` };
   }
   return { value: num };
@@ -30,7 +30,7 @@ function isValidDateString(dateStr) {
   return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
 }
 
-export function validateJourneyForm(values) {
+export function validateJourneyForm(values, options = {}) {
   const errors = {};
 
   if (!values.sourceStation.trim()) {
@@ -59,10 +59,11 @@ export function validateJourneyForm(values) {
     errors.arrivalTime = 'Scheduled arrival time is required.';
   }
 
-  const delayResult = parseNonNegativeMinutes(
+  const delayResult = parseDelayMinutes(
     values.estimatedDelayMinutes,
     'Estimated delay',
-    MAX_DELAY_MINUTES
+    MAX_DELAY_MINUTES,
+    Boolean(options.allowNegativeDelay)
   );
   if (delayResult.error) {
     errors.estimatedDelayMinutes = delayResult.error;
@@ -81,10 +82,11 @@ export function validateJourneyForm(values) {
     errors.departureTime = 'Scheduled departure time is required.';
   }
 
-  const transferResult = parseNonNegativeMinutes(
+  const transferResult = parseDelayMinutes(
     values.transferMinutes,
     'Transfer duration',
-    MAX_TRANSFER_MINUTES
+    MAX_TRANSFER_MINUTES,
+    false
   );
   if (transferResult.error) {
     errors.transferMinutes = transferResult.error;
