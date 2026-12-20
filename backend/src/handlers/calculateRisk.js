@@ -1,8 +1,10 @@
 import { AppError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
 import { errorResponse, jsonResponse, successResponse } from '../utils/response.js';
-import { validateCalculateRiskInput } from '../validators/riskValidator.js';
+import { validateCalculateRiskInput, parseIsoTimestampWithTimezone } from '../validators/riskValidator.js';
+import { validateCalculateDelayInput } from '../validators/trainValidator.js';
 import { calculateConnectionRisk } from '../services/riskService.js';
+import { calculateTransferDelay } from '../services/delayService.js';
 import { saveCalculation } from '../repositories/calculationRepository.js';
 
 function getHttpMethod(event) {
@@ -41,6 +43,7 @@ function parseJsonBody(event) {
 
 export function createCalculateRiskHandler(dependencies = {}) {
   const persistFn = dependencies.saveCalculation || saveCalculation;
+  const delayFn = dependencies.calculateTransferDelay || calculateTransferDelay;
 
   return async function handler(event) {
     const method = getHttpMethod(event);
@@ -60,8 +63,66 @@ export function createCalculateRiskHandler(dependencies = {}) {
 
     try {
       const rawPayload = parseJsonBody(event);
-      const validatedInput = validateCalculateRiskInput(rawPayload);
-      const result = calculateConnectionRisk(validatedInput);
+      let validatedInput;
+      let resolvedDataStatus;
+
+      const isAutoDelayMode =
+        rawPayload &&
+        typeof rawPayload === 'object' &&
+        !Array.isArray(rawPayload) &&
+        rawPayload.estimatedDelayMinutes === undefined &&
+        rawPayload.trainNumber !== undefined;
+
+      if (isAutoDelayMode) {
+        const delayQuery = validateCalculateDelayInput(rawPayload);
+        const delayResult = await delayFn(delayQuery);
+
+        if (delayResult.delayMinutes === null || !delayResult.scheduledArrival) {
+          throw new AppError(
+            delayResult.message ||
+              'Live delay data is unavailable for this transfer station. Please enter estimatedDelayMinutes manually.',
+            {
+              statusCode: 422,
+              code: 'LIVE_DELAY_UNAVAILABLE',
+              details: { dataStatus: delayResult.dataStatus },
+            }
+          );
+        }
+
+        const effectiveArrival = rawPayload.scheduledArrival || delayResult.scheduledArrival;
+        const arrivalEpochMs = parseIsoTimestampWithTimezone(
+          effectiveArrival,
+          'scheduledArrival'
+        );
+
+        // Validate departure & transferMinutes using existing rules; allow negative (early) delay
+        const baseValidated = validateCalculateRiskInput({
+          scheduledArrival: effectiveArrival,
+          scheduledDeparture: rawPayload.scheduledDeparture,
+          estimatedDelayMinutes: Math.max(delayResult.delayMinutes, 0),
+          transferMinutes: rawPayload.transferMinutes,
+        });
+
+        validatedInput = {
+          ...baseValidated,
+          arrivalEpochMs,
+          estimatedDelayMinutes: delayResult.delayMinutes,
+        };
+        resolvedDataStatus = delayResult.dataStatus;
+      } else {
+        validatedInput = validateCalculateRiskInput(rawPayload);
+        if (
+          typeof rawPayload.dataStatus === 'string' &&
+          ['LIVE', 'SCHEDULED', 'SAMPLE', 'STALE'].includes(rawPayload.dataStatus.toUpperCase())
+        ) {
+          resolvedDataStatus = rawPayload.dataStatus.toUpperCase();
+        }
+      }
+
+      const result = calculateConnectionRisk(
+        validatedInput,
+        resolvedDataStatus ? { dataStatus: resolvedDataStatus } : {}
+      );
 
       // Persist best-effort so transient DynamoDB issues never block risk calculation.
       try {

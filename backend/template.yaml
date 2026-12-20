@@ -192,6 +192,30 @@ Resources:
       LogGroupName: !Sub /aws/lambda/${GetTrainDetailsFunction}
       RetentionInDays: 14
 
+  CalculateDelayFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: src/handlers/calculateDelay.handler
+      Description: Calculates automatic incoming train delay at transfer station for POST /calculate-delay.
+      Environment:
+        Variables:
+          TRAIN_API_BASE_URL: https://api.railradar.in
+          TRAIN_API_KEY: ''
+      Events:
+        CalculateDelayPost:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref FogModeHttpApi
+            Path: /calculate-delay
+            Method: POST
+
+  CalculateDelayLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/lambda/${CalculateDelayFunction}
+      RetentionInDays: 14
+
 Outputs:
   ApiBaseUrl:
     Description: Base URL for frontend VITE_API_BASE_URL
@@ -211,6 +235,9 @@ Outputs:
   TrainDetailsEndpoint:
     Description: GET endpoint for scheduled train details and timetable
     Value: !Sub https://${FogModeHttpApi}.execute-api.${AWS::Region}.amazonaws.com/train-details/{trainNumber}
+  CalculateDelayEndpoint:
+    Description: POST endpoint for automatic incoming train delay calculation
+    Value: !Sub https://${FogModeHttpApi}.execute-api.${AWS::Region}.amazonaws.com/calculate-delay
   RiskCalculationsTableName:
     Description: DynamoDB table storing journey risk calculations
     Value: !Ref RiskCalculationsTable

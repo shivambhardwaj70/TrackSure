@@ -9,6 +9,6 @@
   },
   "scripts": {
     "test": "node --test",
-    "check": "node --check src/handlers/calculateRisk.js src/handlers/getHistory.js src/handlers/getTrainDetails.js src/handlers/getTrainStatus.js src/handlers/health.js src/repositories/calculationRepository.js src/services/riskService.js src/services/trainService.js src/validators/riskValidator.js src/validators/trainValidator.js src/utils/response.js src/utils/errors.js src/utils/logger.js src/config/env.js"
+    "check": "node --check src/handlers/calculateDelay.js src/handlers/calculateRisk.js src/handlers/getHistory.js src/handlers/getTrainDetails.js src/handlers/getTrainStatus.js src/handlers/health.js src/repositories/calculationRepository.js src/services/delayService.js src/services/riskService.js src/services/trainService.js src/validators/riskValidator.js src/validators/trainValidator.js src/utils/response.js src/utils/errors.js src/utils/logger.js src/config/env.js"
   }
 }

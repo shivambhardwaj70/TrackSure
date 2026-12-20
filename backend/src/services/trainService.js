@@ -138,21 +138,35 @@ async function fetchFromProvider(path, options = {}) {
 function normalizeStationStop(stop) {
   if (!stop || typeof stop !== 'object') return null;
 
-  return {
-    stationCode: stop.stationCode || stop.code || stop.station_code || null,
-    stationName: stop.stationName || stop.name || stop.station_name || null,
-    scheduledArrival: stop.scheduledArrival || stop.arrival || stop.sta || null,
-    expectedArrival: stop.expectedArrival || stop.eta || stop.actualArrival || null,
-    scheduledDeparture: stop.scheduledDeparture || stop.departure || stop.std || null,
-    expectedDeparture: stop.expectedDeparture || stop.etd || stop.actualDeparture || null,
-    delayMinutes:
-      typeof stop.delayMinutes === 'number'
-        ? stop.delayMinutes
+  const stationObj = stop.station && typeof stop.station === 'object' ? stop.station : null;
+  const scheduledArrival = stop.scheduledArrival || stop.arrival || stop.sta || null;
+  const expectedArrival =
+    stop.expectedArrival || stop.eta || stop.actualArrival || null;
+  const scheduledDeparture = stop.scheduledDeparture || stop.departure || stop.std || null;
+  const expectedDeparture =
+    stop.expectedDeparture || stop.etd || stop.actualDeparture || null;
+
+  const delayMinutes =
+    typeof stop.delayMinutes === 'number'
+      ? stop.delayMinutes
+      : typeof stop.delayArrival === 'number'
+        ? stop.delayArrival
         : typeof stop.delay === 'number'
           ? stop.delay
-          : null,
+          : null;
+
+  return {
+    stationCode: stop.stationCode || stop.code || stop.station_code || stationObj?.code || null,
+    stationName: stop.stationName || stop.name || stop.station_name || stationObj?.name || null,
+    isHalt: typeof stop.isHalt === 'boolean' ? stop.isHalt : null,
+    status: stop.status || null,
+    scheduledArrival,
+    expectedArrival,
+    scheduledDeparture,
+    expectedDeparture,
+    delayMinutes,
     platform: stop.platform ?? stop.platformNumber ?? null,
-    day: stop.day ?? stop.dayCount ?? null,
+    day: stop.day ?? stop.arrivalDay ?? stop.dayCount ?? null,
     distanceKm: stop.distanceKm ?? stop.distance ?? null,
   };
 }
@@ -191,12 +205,16 @@ export async function getTrainStatus(trainNumber, date = null, options = {}) {
         : null;
 
   const hasLiveSignals =
+    data.isLive === true ||
     delayMinutes !== null ||
     currentStation !== null ||
     stations.some((s) => s.expectedArrival !== null || s.delayMinutes !== null);
 
+  const trainMeta = data.train && typeof data.train === 'object' ? data.train : null;
+  const trainName = data.trainName || data.name || trainMeta?.trainName || trainMeta?.name || null;
+
   const hasAnyData =
-    Boolean(data.trainName || data.name || data.trainNumber || data.number) ||
+    Boolean(trainName || data.trainNumber || data.number) ||
     stations.length > 0 ||
     hasLiveSignals;
 
@@ -207,9 +225,9 @@ export async function getTrainStatus(trainNumber, date = null, options = {}) {
       : DATA_STATUSES.SCHEDULED;
 
   return {
-    trainNumber: String(data.trainNumber || data.number || trainNumber),
-    trainName: data.trainName || data.name || null,
-    journeyDate: date || data.journeyDate || data.date || null,
+    trainNumber: String(data.trainNumber || data.number || trainMeta?.trainNumber || trainNumber),
+    trainName,
+    journeyDate: date || data.journeyDate || data.startDate || data.date || null,
     runningStatus: data.status || data.runningStatus || null,
     delayMinutes,
     currentStation,
@@ -218,7 +236,8 @@ export async function getTrainStatus(trainNumber, date = null, options = {}) {
     stations,
     dataStatus,
     source: PROVIDER_NAME,
-    lastUpdated: data.lastUpdated || data.updatedAt || new Date().toISOString(),
+    lastUpdated:
+      data.lastUpdated || data.lastUpdatedAt || data.updatedAt || new Date().toISOString(),
     message:
       dataStatus === DATA_STATUSES.LIVE
         ? 'Live train running status retrieved.'
@@ -243,25 +262,39 @@ export async function getTrainDetails(trainNumber, options = {}) {
         : [];
   const route = rawRoute.map(normalizeStationStop).filter(Boolean);
 
-  const trainName = data.trainName || data.name || null;
-  const hasDetails = Boolean(trainName || route.length > 0 || data.source || data.destination);
+  const trainMeta = data.train && typeof data.train === 'object' ? data.train : null;
+  const trainName = data.trainName || data.name || trainMeta?.trainName || trainMeta?.name || null;
+  const hasDetails = Boolean(
+    trainName || route.length > 0 || data.source || data.destination || trainMeta?.source
+  );
 
   return {
-    trainNumber: String(data.trainNumber || data.number || trainNumber),
+    trainNumber: String(data.trainNumber || data.number || trainMeta?.trainNumber || trainNumber),
     trainName,
-    trainType: data.trainType || data.type || null,
-    sourceStation: data.source || data.sourceStation || route[0]?.stationName || null,
+    trainType: data.trainType || data.type || trainMeta?.trainType || trainMeta?.type || null,
+    sourceStation:
+      data.source ||
+      data.sourceStation ||
+      trainMeta?.source ||
+      route[0]?.stationName ||
+      null,
     destinationStation:
       data.destination ||
       data.destinationStation ||
+      trainMeta?.destination ||
       route[route.length - 1]?.stationName ||
       null,
-    runningDays: Array.isArray(data.runningDays) ? data.runningDays : null,
+    runningDays: Array.isArray(data.runningDays)
+      ? data.runningDays
+      : Array.isArray(trainMeta?.runningDays)
+        ? trainMeta.runningDays
+        : null,
     route,
     // Train details & timetable are published schedule data, never live telemetry.
     dataStatus: hasDetails ? DATA_STATUSES.SCHEDULED : DATA_STATUSES.UNAVAILABLE,
     source: PROVIDER_NAME,
-    lastUpdated: data.lastUpdated || data.updatedAt || new Date().toISOString(),
+    lastUpdated:
+      data.lastUpdated || data.lastUpdatedAt || data.updatedAt || new Date().toISOString(),
     message: hasDetails
       ? 'Scheduled train details and timetable retrieved.'
       : 'Train details are currently unavailable.',

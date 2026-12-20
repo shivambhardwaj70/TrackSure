@@ -49,3 +49,63 @@ export function validateOptionalDate(rawDate) {
 
   return trimmed;
 }
+
+export function validateRequiredDate(rawDate, fieldName = 'journeyDate') {
+  if (typeof rawDate !== 'string' || !rawDate.trim()) {
+    throw new ValidationError(`${fieldName} is required in YYYY-MM-DD format.`, {
+      field: fieldName,
+    });
+  }
+  const trimmed = rawDate.trim();
+  const match = DATE_REGEX.exec(trimmed);
+  if (!match) {
+    throw new ValidationError(`${fieldName} must be in YYYY-MM-DD format (e.g. 2026-12-20).`, {
+      field: fieldName,
+    });
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  if (
+    dt.getUTCFullYear() !== year ||
+    dt.getUTCMonth() !== month - 1 ||
+    dt.getUTCDate() !== day
+  ) {
+    throw new ValidationError(`${fieldName} is not a valid calendar date.`, {
+      field: fieldName,
+    });
+  }
+
+  return trimmed;
+}
+
+export function validateTransferStation(rawStation) {
+  if (typeof rawStation !== 'string' || !rawStation.trim()) {
+    throw new ValidationError('transferStation is required.', { field: 'transferStation' });
+  }
+  const trimmed = rawStation.trim();
+  if (trimmed.length < 2 || trimmed.length > 80) {
+    throw new ValidationError('transferStation must be between 2 and 80 characters.', {
+      field: 'transferStation',
+    });
+  }
+  return trimmed;
+}
+
+export function validateCalculateDelayInput(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new ValidationError('Request body must be a JSON object.');
+  }
+
+  const trainNumber = validateTrainNumber(payload.trainNumber);
+  const transferStation = validateTransferStation(payload.transferStation);
+  const journeyDate = validateRequiredDate(payload.journeyDate, 'journeyDate');
+
+  return {
+    trainNumber,
+    transferStation,
+    journeyDate,
+  };
+}
