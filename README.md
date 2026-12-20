@@ -35,9 +35,9 @@
 ### Frontend (`src/`)
 - **Landing page (`/`):** Hero section, 3-step *How It Works*, core capabilities, and a clearly labeled static illustrative risk preview (60 min gap, 40 min delay, 15 min transfer → 5 min buffer, `HIGH` risk).
 - **Journey Planner (`/plan`):** Controlled form for source, transfer, and destination stations; journey date; explicit UTC offset (default `+05:30` IST); incoming train details; **Load Route Stations** (via `GET /train-details/{trainNumber}`) and **Auto-Calculate Delay** (via `POST /calculate-delay`) with live/scheduled/unavailable indicators and manual delay fallback; connecting train details (supporting midnight-crossing next-day departures); required transfer time; sample-data loader; reset; client-side validation; loading state; and duplicate-submit protection.
-- **Risk Analysis Dashboard (`/dashboard`):** Displays journey summary (with overnight indicator), risk badge, data-source badge (`LIVE`, `SAMPLE`, `STALE`, or `UNKNOWN`), remaining buffer summary, visual layover breakdown bar, incoming/connecting train cards, stale-data warning banner, loading/error/empty states, and retry/refresh actions.
+- **Risk Analysis Dashboard (`/dashboard`):** Displays journey summary (with overnight indicator), risk badge, data-source badge (`LIVE`, `SCHEDULED`, `SAMPLE`, `STALE`, or `UNKNOWN`), remaining buffer summary, visual layover breakdown bar, incoming/connecting train cards, **Alternative Connecting Trains** finder when risk is `HIGH` or `MISSED` (ranked cards + **Select This Train** recalculation via `/calculate-risk`), stale-data warning banner, loading/error/empty states, and retry/refresh actions.
 - **Train Lookup (`/trains`):** Look up scheduled train details (`GET /train-details/{trainNumber}`) and live running status (`GET /train-status/{trainNumber}?date=YYYY-MM-DD`) by 5-digit train number, with data freshness badges (`LIVE`, `SCHEDULED`, `SAMPLE`, `UNAVAILABLE`), station stops table, and loading/empty/error states.
-- **API & Mock Mode Separation:** Centralized Axios client (`src/services/api.js`) calling `POST /calculate-risk`, `GET /train-details/{trainNumber}`, and `GET /train-status/{trainNumber}`, with local mock mode for risk calculation gated behind `VITE_USE_MOCK_API=true`.
+- **API & Mock Mode Separation:** Centralized Axios client (`src/services/api.js`) calling `POST /calculate-risk`, `POST /calculate-delay`, `POST /recommend-alternatives`, `GET /train-details/{trainNumber}`, and `GET /train-status/{trainNumber}`, with local mock mode for risk calculation gated behind `VITE_USE_MOCK_API=true`.
 - **Responsive Navigation:** Sticky navbar with active states and collapsible mobile drawer (`Home`, `Plan Journey`, `Train Lookup`, `Dashboard`).
 
 ### Backend (`backend/`)
@@ -50,7 +50,8 @@
 - **Local DynamoDB & provider configuration:** `DYNAMODB_ENDPOINT` switches the AWS SDK v3 `DynamoDBClient` to DynamoDB Local, while `TRAIN_API_BASE_URL` and `TRAIN_API_KEY` are supplied locally via gitignored `backend/.env.local.json`.
 - **Automatic transfer-station delay calculation (`POST /calculate-delay`):** Validates `trainNumber`, `transferStation`, and `journeyDate`; fetches live status from RailRadar; matches the exact halting transfer station on the route (rejecting missing, non-halting, or ambiguous stations); and computes `Delay = Expected arrival at transfer station - Scheduled arrival at transfer station` (supporting late, on-time, and early arrivals) without substituting train-wide delays or fabricating missing ETAs.
 - **Auto-delay risk calculation (`POST /calculate-risk`):** Supports both manual `estimatedDelayMinutes` and automatic delay lookup when `trainNumber`, `transferStation`, and `journeyDate` are provided without `estimatedDelayMinutes` (returning `422 LIVE_DELAY_UNAVAILABLE` if live data is missing so the UI can fall back to manual entry).
-- **Infrastructure as Code (`backend/template.yaml`):** AWS SAM template defining HTTP API Gateway (with CORS preflight handling), six `arm64` Node.js 24 Lambda functions, least-privilege IAM policies (`PutItem` / `Query`), DynamoDB table (`PAY_PER_REQUEST`, encryption, PITR), and 14-day CloudWatch log retention.
+- **Alternative connecting train recommendations (`POST /recommend-alternatives`):** Queries RailRadar `GET /v1/trains/between/{from}/{to}?date=...&live=true` (including next-day lookup for late-evening arrivals), verifies transfer halt and route order (`to.sequence > from.sequence`), excludes the incoming train, early departures, and `MISSED` buffers, and ranks valid alternatives by `LOW` → `MEDIUM` → `HIGH` risk then earliest departure.
+- **Infrastructure as Code (`backend/template.yaml`):** AWS SAM template defining HTTP API Gateway (with CORS preflight handling), seven `arm64` Node.js 24 Lambda functions, least-privilege IAM policies (`PutItem` / `Query`), DynamoDB table (`PAY_PER_REQUEST`, encryption, PITR), and 14-day CloudWatch log retention.
 
 ---
 
@@ -72,25 +73,29 @@ graph TD
             HTrainStatus["GetTrainStatusFunction (GET /train-status/{trainNumber})"]
             HTrainDetails["GetTrainDetailsFunction (GET /train-details/{trainNumber})"]
             HCalcDelay["CalculateDelayFunction (POST /calculate-delay)"]
-            Logic["Risk, Train & Delay Services (riskService / trainService / delayService)"]
+            HAltTrains["RecommendAlternativesFunction (POST /recommend-alternatives)"]
+            Logic["Risk, Train, Delay & Alternative Services"]
         end
         DDB["Amazon DynamoDB (RiskCalculationsTable)"]
     end
 
     RailRadar["RailRadar External API (api.railradar.in)"]
 
-    FE -->|"POST /calculate-risk, POST /calculate-delay, GET /train-*"| APIGW
+    FE -->|"REST JSON (/calculate-*, /train-*, /recommend-alternatives)"| APIGW
     APIGW -->|"GET /health"| HHealth
     APIGW -->|"POST /calculate-risk"| HRisk
     APIGW -->|"GET /history"| HHistory
     APIGW -->|"GET /train-status/{trainNumber}"| HTrainStatus
     APIGW -->|"GET /train-details/{trainNumber}"| HTrainDetails
     APIGW -->|"POST /calculate-delay"| HCalcDelay
+    APIGW -->|"POST /recommend-alternatives"| HAltTrains
     HRisk -->|"Validate & compute"| Logic
     HCalcDelay -->|"Match station & compute delay"| Logic
+    HAltTrains -->|"Filter & rank alternatives"| Logic
     HTrainStatus -->|"Fetch live status"| RailRadar
     HTrainDetails -->|"Fetch timetable"| RailRadar
     HCalcDelay -->|"Fetch live station ETA"| RailRadar
+    HAltTrains -->|"Search trains between stations"| RailRadar
     HRisk -.->|"PutItem (deployed AWS)"| DDB
     HHistory -.->|"Query (deployed AWS)"| DDB
     HRisk -->|"PutItem (DYNAMODB_ENDPOINT set)"| DDBLocal
@@ -117,6 +122,7 @@ bufferMinutes       = scheduledGapMinutes - estimatedDelayMinutes - transferMinu
 
 - **Transfer Station Validation:** Matches the incoming train's route by exact station code first, then exact name, then unambiguous partial name; rejects stations not on the route (`404`), non-halting pass-through stops (`400`), ambiguous names (`400`), and missing timetables (`422`).
 - **Data Freshness:** Returns `LIVE` only when valid ISO-8601 `scheduledArrival` and `expectedArrival` exist at the transfer station; returns `SCHEDULED` or `UNAVAILABLE` (with `delayMinutes: null`) when live ETA is missing, preserving manual delay input as fallback.
+- **Alternative Recommendation Algorithm (Phase 3):** For each candidate train between `transferStation` and `destinationStation`, verifies `from.isHalt !== false` and `to.sequence > from.sequence`, excludes the incoming train and departures before `expectedArrival`, computes `connectionBufferMinutes = (connectingDeparture - expectedArrival) / 60000 - minimumTransferMinutes`, excludes `MISSED` (`<= 0`) buffers, and ranks `LOW` → `MEDIUM` → `HIGH` then earliest departure.
 
 ### Risk Thresholds
 
@@ -287,6 +293,42 @@ Calculates the incoming train's expected delay at the exact transfer station usi
 }
 ```
 
+### `POST /recommend-alternatives`
+
+Searches for safer connecting trains departing from `transferStation` towards `destinationStation` after `expectedArrival + minimumTransferMinutes`.
+
+**Request:**
+```json
+{
+  "incomingTrainNumber": "12919",
+  "transferStation": "BPL",
+  "destinationStation": "NDLS",
+  "journeyDate": "2026-12-20",
+  "expectedArrival": "2026-12-20T14:59:00+05:30",
+  "minimumTransferMinutes": 15
+}
+```
+
+**Response (`200 OK`):**
+```json
+{
+  "dataStatus": "LIVE",
+  "transferStation": "BPL",
+  "destinationStation": "NDLS",
+  "alternatives": [
+    {
+      "trainNumber": "12615",
+      "trainName": "Grand Trunk Express",
+      "scheduledDeparture": "2026-12-20T18:45:00+05:30",
+      "connectionBufferMinutes": 211,
+      "riskLevel": "LOW",
+      "reason": "Provides a comfortable 211-minute buffer after transfer time."
+    }
+  ],
+  "message": "Found 7 alternative connecting trains."
+}
+```
+
 ### `GET /train-status/{trainNumber}?date=YYYY-MM-DD`
 
 Queries RailRadar (`GET /v1/trains/{number}/live`) and returns normalized running status with explicit freshness (`LIVE`, `SCHEDULED`, or `UNAVAILABLE`).
@@ -405,11 +447,11 @@ npm run build
 
 | Check | Result |
 | --- | --- |
-| `npm --prefix backend test` | **Passed** — `59/59` tests across `13` suites (`0` failed, `56.2ms`) covering risk thresholds, midnight/timezone math, validation, handler contracts, DynamoDB repository/pagination/endpoint config, RailRadar train lookup, and automatic transfer-station delay calculation (late/on-time/early, station matching, missing/scheduled/sample data, and `/calculate-risk` auto-delay integration) |
-| `npm --prefix backend run check` | **Passed** — all 16 backend source files syntax-checked |
+| `npm --prefix backend test` | **Passed** — `65/65` tests across `16` suites (`0` failed) covering risk thresholds, midnight/timezone math, validation, handler contracts, DynamoDB repository/pagination/endpoint config, RailRadar train lookup, automatic transfer-station delay calculation, and alternative connecting train recommendations |
+| `npm --prefix backend run check` | **Passed** — all 18 backend source files syntax-checked |
 | `sam validate --lint --region ap-south-1` | **Passed** — `backend/template.yaml` is a valid SAM template |
-| `sam build` | **Passed** — built `nodejs24.x` (`arm64`) artifacts for all 6 Lambda functions |
-| `npm run build` (frontend) | **Passed** — Vite production build succeeded (`dist/` built in `652ms`) |
+| `sam build` | **Passed** — built `nodejs24.x` (`arm64`) artifacts for all 7 Lambda functions |
+| `npm run build` (frontend) | **Passed** — Vite production build succeeded (`dist/` built in `655ms`) |
 | Frontend validation assertions | **Passed** — core risk scenarios, midnight crossing, negative/decimal/missing input checks, and `UNKNOWN` risk normalization verified via Node script (no automated test framework is configured in root `package.json`) |
 
 *(Not yet executed automatically in this workspace: live AWS cloud deployment, end-to-end Docker + `sam local start-api` HTTP round-trips, and automated browser/viewport E2E tests.)*
