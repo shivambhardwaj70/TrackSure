@@ -2,7 +2,7 @@ import { AppError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
 import { errorResponse, jsonResponse, successResponse } from '../utils/response.js';
 import { validateCalculateDelayInput } from '../validators/trainValidator.js';
-import { calculateTransferDelay } from '../services/delayService.js';
+import { calculateDepartureDelay, calculateTransferDelay } from '../services/delayService.js';
 
 function getHttpMethod(event) {
   return (
@@ -39,7 +39,9 @@ function parseJsonBody(event) {
 }
 
 export function createCalculateDelayHandler(dependencies = {}) {
-  const calculateDelayFn = dependencies.calculateTransferDelay || calculateTransferDelay;
+  const calculateArrivalDelayFn = dependencies.calculateTransferDelay || calculateTransferDelay;
+  const calculateDepartureDelayFn =
+    dependencies.calculateDepartureDelay || calculateDepartureDelay;
 
   return async function handler(event) {
     const method = getHttpMethod(event);
@@ -60,9 +62,13 @@ export function createCalculateDelayHandler(dependencies = {}) {
     try {
       const rawPayload = parseJsonBody(event);
       const validatedInput = validateCalculateDelayInput(rawPayload);
-      const result = await calculateDelayFn(validatedInput);
+      const result =
+        validatedInput.mode === 'departure'
+          ? await calculateDepartureDelayFn(validatedInput)
+          : await calculateArrivalDelayFn(validatedInput);
 
       logger.info('Transfer delay calculation completed', {
+        mode: validatedInput.mode,
         trainNumber: result.trainNumber,
         transferStation: result.transferStation,
         dataStatus: result.dataStatus,

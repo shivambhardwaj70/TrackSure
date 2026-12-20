@@ -96,6 +96,8 @@ export function validateTransferStation(rawStation) {
   return trimmed;
 }
 
+const VALID_DELAY_MODES = new Set(['arrival', 'departure']);
+
 export function validateCalculateDelayInput(payload) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
     throw new ValidationError('Request body must be a JSON object.');
@@ -105,10 +107,23 @@ export function validateCalculateDelayInput(payload) {
   const transferStation = validateTransferStation(payload.transferStation);
   const journeyDate = validateRequiredDate(payload.journeyDate, 'journeyDate');
 
+  let mode = 'arrival';
+  if (payload.mode !== undefined && payload.mode !== null && payload.mode !== '') {
+    if (typeof payload.mode !== 'string') {
+      throw new ValidationError('mode must be "arrival" or "departure".', { field: 'mode' });
+    }
+    const normalizedMode = payload.mode.trim().toLowerCase();
+    if (!VALID_DELAY_MODES.has(normalizedMode)) {
+      throw new ValidationError('mode must be either "arrival" or "departure".', { field: 'mode' });
+    }
+    mode = normalizedMode;
+  }
+
   return {
     trainNumber,
     transferStation,
     journeyDate,
+    mode,
   };
 }
 

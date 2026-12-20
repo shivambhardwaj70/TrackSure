@@ -62,6 +62,7 @@ describe('Transfer Station & Delay Input Validation', () => {
       trainNumber: '12345',
       transferStation: 'pnbe',
       journeyDate: '2026-12-20',
+      mode: 'arrival',
     });
   });
 

@@ -48,12 +48,20 @@ export function calculateConnectionRisk(input, options = {}) {
   const {
     arrivalEpochMs,
     departureEpochMs,
+    expectedDepartureEpochMs,
     estimatedDelayMinutes,
     transferMinutes,
   } = input;
 
-  const scheduledGapMinutes = (departureEpochMs - arrivalEpochMs) / 60_000;
-  const rawBufferMinutes = scheduledGapMinutes - estimatedDelayMinutes - transferMinutes;
+  // Use connecting train's expected departure when provided (never double-counting departure delay):
+  // Effective Buffer = Connecting Expected Departure - (Scheduled Arrival + Incoming Delay) - Transfer Time
+  const effectiveDepartureEpochMs =
+    typeof expectedDepartureEpochMs === 'number' && Number.isFinite(expectedDepartureEpochMs)
+      ? expectedDepartureEpochMs
+      : departureEpochMs;
+
+  const effectiveGapMinutes = (effectiveDepartureEpochMs - arrivalEpochMs) / 60_000;
+  const rawBufferMinutes = effectiveGapMinutes - estimatedDelayMinutes - transferMinutes;
   // Normalize floating-point noise (e.g. fractional minutes) cleanly
   const bufferMinutes = Number.isInteger(rawBufferMinutes)
     ? rawBufferMinutes

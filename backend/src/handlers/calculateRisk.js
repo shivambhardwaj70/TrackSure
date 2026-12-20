@@ -99,6 +99,7 @@ export function createCalculateRiskHandler(dependencies = {}) {
         const baseValidated = validateCalculateRiskInput({
           scheduledArrival: effectiveArrival,
           scheduledDeparture: rawPayload.scheduledDeparture,
+          expectedDeparture: rawPayload.expectedDeparture,
           estimatedDelayMinutes: Math.max(delayResult.delayMinutes, 0),
           transferMinutes: rawPayload.transferMinutes,
         });

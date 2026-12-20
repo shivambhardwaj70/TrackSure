@@ -100,6 +100,7 @@ export function validateCalculateRiskInput(payload) {
   const {
     scheduledArrival,
     scheduledDeparture,
+    expectedDeparture,
     estimatedDelayMinutes,
     transferMinutes,
   } = payload;
@@ -146,9 +147,22 @@ export function validateCalculateRiskInput(payload) {
     MAX_TRANSFER_MINUTES
   );
 
+  let validatedExpectedDeparture = null;
+  let expectedDepartureEpochMs = null;
+  if (expectedDeparture !== undefined && expectedDeparture !== null && expectedDeparture !== '') {
+    expectedDepartureEpochMs = parseIsoTimestampWithTimezone(
+      expectedDeparture,
+      'expectedDeparture'
+    );
+    validatedExpectedDeparture = expectedDeparture.trim();
+  }
+
   return {
     scheduledArrival: scheduledArrival.trim(),
     scheduledDeparture: scheduledDeparture.trim(),
+    ...(validatedExpectedDeparture
+      ? { expectedDeparture: validatedExpectedDeparture, expectedDepartureEpochMs }
+      : {}),
     arrivalEpochMs,
     departureEpochMs,
     estimatedDelayMinutes: validatedDelay,

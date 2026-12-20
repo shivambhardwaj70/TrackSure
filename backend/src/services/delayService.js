@@ -203,3 +203,97 @@ export async function calculateTransferDelay(
     message: buildDelayMessage(delayMinutes, stationLabel),
   };
 }
+
+export function buildDepartureDelayMessage(delayMinutes, stationLabel) {
+  if (delayMinutes === 0) {
+    return `Train is expected to depart on time from ${stationLabel}.`;
+  }
+  if (delayMinutes > 0) {
+    return `Train is expected to depart ${delayMinutes} minute${delayMinutes === 1 ? '' : 's'} late from ${stationLabel}.`;
+  }
+  const earlyBy = Math.abs(delayMinutes);
+  return `Train is expected to depart ${earlyBy} minute${earlyBy === 1 ? '' : 's'} early from ${stationLabel}.`;
+}
+
+/**
+ * Compute expected connecting train departure delay at the specific transfer station.
+ * Delay = Expected departure at transfer station - Scheduled departure at transfer station.
+ * Strictly reads stop.scheduledDeparture and stop.expectedDeparture; never substitutes
+ * arrival delay or train-wide delay when departure data is missing.
+ */
+export async function calculateDepartureDelay(
+  { trainNumber, transferStation, journeyDate },
+  options = {}
+) {
+  const fetchStatusFn = options.getTrainStatus || getTrainStatus;
+  const statusResult = await fetchStatusFn(trainNumber, journeyDate, options);
+
+  const stop = findTransferStationStop(statusResult.stations, transferStation, trainNumber);
+  const stationCode = stop.stationCode || transferStation.toUpperCase();
+  const stationName = stop.stationName || null;
+  const stationLabel = stationName ? `${stationName} (${stationCode})` : stationCode;
+
+  const basePayload = {
+    trainNumber: statusResult.trainNumber || trainNumber,
+    trainName: statusResult.trainName || null,
+    transferStation: stationCode,
+    transferStationName: stationName,
+    journeyDate,
+    scheduledDeparture: stop.scheduledDeparture || null,
+    expectedDeparture: null,
+    delayMinutes: null,
+    source: statusResult.source || 'RailRadar',
+    lastUpdated: statusResult.lastUpdated || new Date().toISOString(),
+  };
+
+  if (!isValidIsoWithTimezone(stop.scheduledDeparture)) {
+    return {
+      ...basePayload,
+      dataStatus: DATA_STATUSES.UNAVAILABLE,
+      message: `Scheduled departure time is unavailable for ${stationLabel}. Please verify departure time manually.`,
+    };
+  }
+
+  // Never substitute arrival delay, fabricate expectedDeparture, or mark scheduled-only data as LIVE
+  if (
+    statusResult.dataStatus === DATA_STATUSES.UNAVAILABLE ||
+    statusResult.dataStatus === DATA_STATUSES.SCHEDULED ||
+    !isValidIsoWithTimezone(stop.expectedDeparture)
+  ) {
+    const resolvedStatus =
+      statusResult.dataStatus === DATA_STATUSES.UNAVAILABLE
+        ? DATA_STATUSES.UNAVAILABLE
+        : DATA_STATUSES.SCHEDULED;
+
+    return {
+      ...basePayload,
+      scheduledDeparture: stop.scheduledDeparture.trim(),
+      dataStatus: resolvedStatus,
+      message: `Live expected departure is unavailable for ${stationLabel}; only scheduled departure is available.`,
+    };
+  }
+
+  const scheduledEpochMs = parseIsoTimestampWithTimezone(
+    stop.scheduledDeparture,
+    'scheduledDeparture'
+  );
+  const expectedEpochMs = parseIsoTimestampWithTimezone(
+    stop.expectedDeparture,
+    'expectedDeparture'
+  );
+  const delayMinutes = Math.round((expectedEpochMs - scheduledEpochMs) / 60_000);
+
+  const finalStatus =
+    statusResult.dataStatus === DATA_STATUSES.SAMPLE
+      ? DATA_STATUSES.SAMPLE
+      : DATA_STATUSES.LIVE;
+
+  return {
+    ...basePayload,
+    scheduledDeparture: stop.scheduledDeparture.trim(),
+    expectedDeparture: stop.expectedDeparture.trim(),
+    delayMinutes,
+    dataStatus: finalStatus,
+    message: buildDepartureDelayMessage(delayMinutes, stationLabel),
+  };
+}
