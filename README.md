@@ -504,7 +504,7 @@ npm run build
 
 ## Demo Video
 
-- **Demo Video Link:** _[Placeholder — add uploaded demo video link here]_
+- **Demo Video Link:** _https://youtu.be/3nnHaNBSlr0?feature=shared_
 
 ---
 
